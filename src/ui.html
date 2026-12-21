@@ -1,0 +1,798 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bulgarian Depopulation Simulator</title>
+<style>
+  :root{
+    --bg:#14110d; --panel:#1e1a14; --panel2:#262019; --ink:#f0e7d8; --muted:#b3a58d;
+    --accent:#e0a458; --teal:#5fc4b5; --red:#e06c5a; --orange:#e8a13c; --line:#3a3226;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:ui-sans-system,system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{padding:18px 22px 6px}
+  h1{margin:0;font-size:26px;letter-spacing:.2px}
+  h1 .bg{color:var(--accent)}
+  .sub{color:var(--muted);margin-top:4px;max-width:980px;line-height:1.45;font-size:14px}
+  .layout{display:grid;grid-template-columns:300px 1fr;gap:16px;padding:14px 18px 26px;align-items:start}
+  @media(max-width:900px){.layout{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .panel h2{margin:0 0 10px;font-size:15px;text-transform:uppercase;letter-spacing:.08em;color:var(--accent)}
+  .presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+  .presets button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);
+    border-radius:999px;padding:6px 11px;cursor:pointer;font-size:13px}
+  .presets button.active{background:var(--accent);color:#1c1508;border-color:var(--accent);font-weight:600}
+  .ctl{margin:13px 0}
+  .ctl label{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:4px}
+  .ctl label b{color:var(--ink);font-weight:600}
+  .ctl input[type=range]{width:100%;accent-color:var(--accent)}
+  .hint{font-size:12px;color:var(--muted);line-height:1.45}
+  #status{font-size:12px;color:var(--teal);min-height:16px;margin-top:8px}
+  .main{display:grid;gap:16px}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px}
+  .tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+  .tile .v{font-size:21px;font-weight:700}
+  .tile .k{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-top:2px}
+  .tile .d{font-size:12px;color:var(--muted);margin-top:3px}
+  .yearbar{display:flex;align-items:center;gap:12px}
+  .yearbar input{flex:1;accent-color:var(--accent)}
+  .yearbar .yr{font-size:24px;font-weight:800;min-width:76px;text-align:right}
+  .yearbar button{background:var(--accent);border:0;border-radius:999px;padding:7px 16px;
+    font-weight:700;cursor:pointer;color:#1c1508}
+  canvas{width:100%;display:block}
+  .grid2{display:grid;grid-template-columns:1.25fr 1fr;gap:16px}
+  @media(max-width:1100px){.grid2{grid-template-columns:1fr}}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:right;padding:5px 6px;border-bottom:1px solid var(--line)}
+  th:first-child,td:first-child{text-align:left}
+  th{color:var(--muted);font-weight:600}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:6px}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+  .insights{line-height:1.55;font-size:14px}
+  .insights li{margin:4px 0}
+  button.ghost{background:var(--panel2);color:var(--ink);border:1px solid var(--line);
+    border-radius:999px;padding:7px 14px;cursor:pointer;font-size:13px;margin-top:8px}
+  footer{padding:0 22px 26px;color:var(--muted);font-size:12.5px;line-height:1.55;max-width:1100px}
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="bg">Bulgaria</span> depopulation simulator</h1>
+  <div class="sub">Cohort-component projection 2025–2100 over the <b>real 5,256 settlements</b> of Bulgaria
+  (257 towns, 4,999 villages) with NSI National Register population at 31.12.2025 by EKATTE code — every named
+  village, at its real coordinates: 6,423,207 people, 73.9% urban, 192 empty settlements, 1,280 with 1–49 residents.
+  Click any dot on the map, or search for a place. Schools, clinics and hospitals close when their catchment falls below a
+  threshold — and closure itself pushes families out. That feedback loop is the model. One Rust core runs here
+  (WASM) and in the offline Windows build.</div>
+</header>
+
+<div class="layout">
+  <aside class="panel">
+    <h2>Scenario</h2>
+    <div class="presets" id="presets"></div>
+    <div id="controls"></div>
+    <div class="hint">Fertility ramps from the 2025 anchor (TFR 1.63) to your target by 2040.
+    “Feedback strength” scales every closure elasticity — set it to 0 for the no-feedback counterfactual.</div>
+    <button class="ghost" id="feedbackBtn">Compare: feedback switched off</button>
+    <div id="feedbackOut" class="hint" style="margin-top:8px"></div>
+    <h2 style="margin-top:14px">Pension reform bundles</h2>
+    <div class="presets" id="reforms"></div>
+    <button class="ghost" id="ensembleBtn">Stochastic ensemble (24 runs)</button>
+    <div class="hint" style="margin-top:6px">Settlements under 200 people become whole people with random
+    births, deaths and moves; each run is a different possible future. Extinction becomes a probability.</div>
+    <div id="ensembleOut" class="hint" style="margin-top:8px"></div>
+    <div id="status"></div>
+  </aside>
+
+  <div class="main">
+    <div class="panel yearbar">
+      <button id="play">▶ Play</button>
+      <input type="range" id="year" min="2025" max="2100" step="1" value="2050">
+      <div class="yr" id="yearLabel">2050</div>
+    </div>
+
+    <div class="tiles" id="tiles"></div>
+
+    <div class="grid2">
+      <div class="panel">
+        <h2>Population trajectory</h2>
+        <canvas id="chartPop" height="270"></canvas>
+        <div class="legend">
+          <span><span class="dot" style="background:#e0a458"></span>Total</span>
+          <span><span class="dot" style="background:#5fc4b5"></span>Urban</span>
+          <span><span class="dot" style="background:#e06c5a"></span>Rural</span>
+          <span><span class="dot" style="background:#8a7c63"></span>Baseline total (dashed)</span>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>Extinction &amp; services</h2>
+        <canvas id="chartSvc" height="270"></canvas>
+        <div class="legend">
+          <span><span class="dot" style="background:#e06c5a"></span>Empty settlements</span>
+          <span><span class="dot" style="background:#e8a13c"></span>Settlements with 1–49 people</span>
+          <span><span class="dot" style="background:#5fc4b5"></span>Schools (est.)</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="panel">
+        <h2>Pensions &amp; fiscal balance</h2>
+        <canvas id="chartFiscal" height="270"></canvas>
+        <div class="legend">
+          <span><span class="dot" style="background:#e06c5a"></span>Pension spending % GDP</span>
+          <span><span class="dot" style="background:#e8a13c"></span>Deficit (state transfer) % GDP</span>
+          <span><span class="dot" style="background:#5fc4b5"></span>Support ratio (insured per pensioner)</span>
+        </div>
+        <div class="hint" id="fiscalInfo" style="margin-top:8px"></div>
+      </div>
+      <div class="panel">
+        <h2>Who pays, who receives</h2>
+        <canvas id="chartFiscal2" height="270"></canvas>
+        <div class="legend">
+          <span><span class="dot" style="background:#5fc4b5"></span>Insured persons</span>
+          <span><span class="dot" style="background:#e0a458"></span>Pensioners</span>
+        </div>
+        <div class="hint" id="pillarInfo" style="margin-top:8px"></div>
+        <div class="hint" style="margin-top:8px">Anchored to NOI 2025: 2.06M pensioners, 2.85M insured,
+        average pension €499/month = 53% of average insurable income, spending 11.2% of GDP,
+        deficit ~5.1% of GDP covered by the state budget. Levers are in the scenario panel
+        (retirement age, contribution rate, indexation, wage growth, employment).</div>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="panel">
+        <h2>Settlement map <span style="text-transform:none;letter-spacing:0;color:var(--muted)">(real settlements, NSI 31.12.2025 — click a dot)</span></h2>
+        <canvas id="map" height="360" style="cursor:pointer"></canvas>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <input id="placeSearch" type="text" placeholder="Search a settlement — e.g. Габрово, Ablanitsa, Лозен…"
+            style="flex:1;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-size:13.5px">
+        </div>
+        <div id="placeResults" class="hint" style="margin-top:6px"></div>
+        <div id="placeInfo" class="hint" style="margin-top:6px;font-size:13.5px;color:var(--ink)"></div>
+        <div class="legend">
+          <span><span class="dot" style="background:#5fc4b5"></span>300+</span>
+          <span><span class="dot" style="background:#d8c26a"></span>50–299</span>
+          <span><span class="dot" style="background:#e8a13c"></span>1–49</span>
+          <span><span class="dot" style="background:#5a4a3a"></span>empty</span>
+          <span>dot size ∝ √population · towns ringed</span>
+        </div>
+        <label class="hint" style="display:block;margin-top:8px">
+          <input type="checkbox" id="riskMap" disabled> Colour map by extinction probability
+          (needs an ensemble run; green = safe, red = likely empty by the selected year)
+        </label>
+      </div>
+      <div class="panel">
+        <h2>Age pyramid <span id="pyrYear" style="color:var(--muted)"></span></h2>
+        <canvas id="pyramid" height="360"></canvas>
+        <div class="legend">
+          <span><span class="dot" style="background:#5fc4b5"></span>Men</span>
+          <span><span class="dot" style="background:#e0a458"></span>Women</span>
+          <span>outline = 2025</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Municipality targeting — which places can still be saved?</h2>
+      <button class="ghost" id="targetingBtn">Run targeting analysis (3 simulations)</button>
+      <div class="hint" style="margin-top:6px">Compares the current scenario against two intervention
+      ladders (L1: regional jobs 50%, remote work 40%, school/clinic protection 90%; L2: all 100%),
+      aggregated over all 265 municipalities. <b>Savable</b> = intervention materially changes the 2050/2100
+      outcome; <b>critical</b> = empties regardless; <b>safe</b> = holds up without help. Intervention is a
+      national lever, so this ranks response elasticity — places near viability thresholds — not a budget.</div>
+      <div id="targetingOut" style="margin-top:10px"></div>
+    </div>
+
+    <div class="grid2">
+      <div class="panel">
+        <h2>Who is left, by settlement class</h2>
+        <table id="classTable"></table>
+      </div>
+      <div class="panel">
+        <h2>What happens in this scenario</h2>
+        <ul class="insights" id="insights"></ul>
+        <h2 style="margin-top:16px">Regions</h2>
+        <table id="regionTable"></table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<footer>
+  <b>Honest caveats.</b> Settlement names, populations, municipalities and districts are real (NSI National Register of
+  Populated Places, 31.12.2025; coordinates from OpenStreetMap via the Bulgaria-geocoding dataset, 4 new settlements
+  placed at their municipality centroid). Age structure <i>inside</i> each settlement is modelled by kind, size and
+  region — NSI does not publish single-year age by village — so a named village's trajectory is a scenario, not a forecast
+  for that village. Closure thresholds and feedback elasticities are explicit assumptions, exposed as levers, not
+  estimated causal effects. District out-migration multipliers are derived from each district's real 2024→2025 change.
+  Births in the first model year run ~5% above the 2025 anchor; population, urban share, empty and 1–49 counts are exact
+  by construction. Validation: <code>bg-depop validate</code> prints all 22 anchors (including NOI pension anchors). Model equations and the decision
+  log ship in the archive.
+</footer>
+
+<script>
+const WASM_B64 = "__WASM_B64__";
+const START = 2025, YEARS = 76, STRIDE = 24, NSET = 5256, SSTRIDE = 9 + YEARS;
+let NAMES = null, selectedPlace = -1, ensembleData = null;
+const REGIONS = ["Northwest","North-Central","Northeast","Southeast","South-Central","Southwest"];
+
+const PRESETS = {
+  "Baseline":      {tfr:1.72, mort:0.8, net:-2,  internal:1.00, jobs:0,  remote:0,  school:0,   health:0,   feedback:100},
+  "Emigration":    {tfr:1.50, mort:0.4, net:-18, internal:1.25, jobs:0,  remote:0,  school:0,   health:0,   feedback:100},
+  "Family policy": {tfr:2.05, mort:0.8, net:2,   internal:1.00, jobs:0,  remote:0,  school:60,  health:0,   feedback:100},
+  "Return & remote":{tfr:1.80, mort:0.8, net:22, internal:0.80, jobs:70, remote:80, school:0,   health:0,   feedback:100},
+  "Managed shrinkage":{tfr:1.75, mort:0.8, net:5, internal:1.00, jobs:50, remote:40, school:90, health:90, feedback:100},
+  "Austerity":     {tfr:1.55, mort:0.8, net:-8,  internal:1.15, jobs:0,  remote:0,  school:-50, health:-50, feedback:130},
+};
+const CONTROLS = [
+  ["tfr","Fertility (TFR by 2040)",1.2,2.4,0.01,v=>v.toFixed(2)],
+  ["mort","Mortality improvement",0,2,0.1,v=>v.toFixed(1)+"%/yr"],
+  ["net","Net migration",-30,40,1,v=>(v>0?"+":"")+v+"k/yr"],
+  ["internal","Village→city migration",0.4,1.6,0.05,v=>v.toFixed(2)+"×"],
+  ["jobs","Regional jobs / investment",0,100,5,v=>v+"%"],
+  ["remote","Remote work / village revival",0,100,5,v=>v+"%"],
+  ["school","Keep schools open",-50,100,5,v=>v+"%"],
+  ["health","Keep clinics/hospitals open",-50,100,5,v=>v+"%"],
+  ["feedback","Closure-feedback strength",0,200,10,v=>v+"%"],
+  ["retire","Retirement age shift",-2,5,0.5,v=>(v>0?"+":"")+v+" yr"],
+  ["contrib","Pension contribution rate",10,35,0.2,v=>v.toFixed(1)+"%"],
+  ["indexation","Pension indexation (share of wage growth)",0,120,5,v=>v+"%"],
+  ["wage","Real wage / productivity growth",0,4,0.1,v=>v.toFixed(1)+"%/yr"],
+  ["employment","Employment rate scale",80,120,1,v=>v+"%"],
+  ["pillar2","Second-pillar (UPF) contribution",0,10,0.5,v=>v.toFixed(1)+"%"],
+  ["fundreturn","UPF real investment return",0,6,0.25,v=>v.toFixed(2)+"%/yr"],
+  ["optout","Opt out of pillar 2 to NOI",0,100,5,v=>v+"%"],
+];
+const FISCAL_DEFAULTS = {retire:0, contrib:19.8, indexation:50, wage:2.0, employment:100, pillar2:5, fundreturn:2.5, optout:0};
+let params = {...PRESETS["Baseline"], ...FISCAL_DEFAULTS};
+let data = null, baselineRows = null, wasm = null, playing = null;
+
+const $ = id => document.getElementById(id);
+const fmt = n => Math.round(n).toLocaleString("en-US");
+const fmtM = n => (n/1e6).toFixed(2)+"M";
+
+// ---- controls
+const presetsEl = $("presets");
+for (const name of Object.keys(PRESETS)) {
+  const b = document.createElement("button");
+  b.textContent = name;
+  if (name === "Baseline") b.classList.add("active");
+  b.onclick = () => {
+    params = {...params, ...PRESETS[name]};
+    document.querySelectorAll("#presets button").forEach(x=>x.classList.toggle("active", x===b));
+    syncControls(); schedule();
+  };
+  presetsEl.appendChild(b);
+}
+const REFORMS = {
+  "Status quo": {retire:0, contrib:19.8, indexation:50, pillar2:5, fundreturn:2.5, optout:0},
+  "Multifund returns": {fundreturn:4.5},
+  "Pillar 2 to 8%": {pillar2:8, contrib:16.8},
+  "Abolish pillar 2": {optout:100, pillar2:0, contrib:24.8},
+  "Retire +3, index 25%": {retire:3, indexation:25},
+};
+const reformsEl = $("reforms");
+for (const name of Object.keys(REFORMS)) {
+  const b = document.createElement("button");
+  b.textContent = name;
+  b.onclick = () => {
+    params = {...params, ...REFORMS[name]};
+    syncControls(); schedule();
+  };
+  reformsEl.appendChild(b);
+}
+const controlsEl = $("controls");
+for (const [key,label,min,max,step,fmtv] of CONTROLS) {
+  const div = document.createElement("div"); div.className = "ctl";
+  div.innerHTML = `<label>${label}<b id="v_${key}"></b></label>
+    <input type="range" id="c_${key}" min="${min}" max="${max}" step="${step}">`;
+  controlsEl.appendChild(div);
+  div.querySelector("input").addEventListener("input", e => {
+    params[key] = parseFloat(e.target.value);
+    $("v_"+key).textContent = fmtv(params[key]);
+    document.querySelectorAll("#presets button").forEach(x=>x.classList.remove("active"));
+    schedule();
+  });
+}
+function syncControls(){
+  for (const [key,,,,,fmtv] of CONTROLS) {
+    $("c_"+key).value = params[key];
+    $("v_"+key).textContent = fmtv(params[key]);
+  }
+}
+
+// ---- engine: WASM if embedded, else desktop /api/sim (same Rust core)
+async function initWasm(){
+  if (WASM_B64.length < 1000) return false;
+  const bytes = Uint8Array.from(atob(WASM_B64), c => c.charCodeAt(0));
+  const {instance} = await WebAssembly.instantiate(bytes, {});
+  wasm = instance.exports;
+  return true;
+}
+function args(p, seed, stochastic){
+  return [p.tfr, p.mort/100, p.net*1000, p.internal, p.jobs/100, p.remote/100,
+          p.school/100, p.health/100, p.feedback/100, seed||0, stochastic?1:0,
+          p.retire, p.contrib/100, p.indexation/100, p.wage/100, p.employment/100,
+          p.pillar2/100, p.fundreturn/100, p.optout/100];
+}
+async function runSim(p, seed, stochastic){
+  if (wasm) {
+    const ptr = wasm.bg_sim(...args(p, seed, stochastic));
+    const len = wasm.bg_len();
+    return new Float64Array(wasm.memory.buffer, ptr, len).slice();
+  }
+  const q = new URLSearchParams({tfr:p.tfr, mort:p.mort/100, net:p.net*1000,
+    internal:p.internal, jobs:p.jobs/100, remote:p.remote/100,
+    school:p.school/100, health:p.health/100, feedback:p.feedback/100,
+    seed:seed||0, stochastic:stochastic?1:0, retire:p.retire, contrib:p.contrib/100,
+    indexation:p.indexation/100, wage:p.wage/100, employment:p.employment/100,
+    pillar2:p.pillar2/100, fundreturn:p.fundreturn/100, optout:p.optout/100});
+  const r = await fetch("/api/sim?" + q);
+  return Float64Array.from(await r.json());
+}
+function parse(flat){
+  const rows = [];
+  for (let i=0;i<YEARS;i++){
+    const o = 32 + i*STRIDE, g = k => flat[o+k];
+    rows.push({year:g(0),pop:g(1),urban:g(2),rural:g(3),births:g(4),deaths:g(5),net:g(6),
+      meanAge:g(7),share65:g(8),shareU15:g(9),oldDep:g(10),working:g(11),empty:g(12),
+      under50:g(13),under10:g(14),schools:g(15),schoolPlaces:g(16),clinics:g(17),
+      hospitals:g(18),sofia:g(19),nw:g(20),revived:g(21)});
+  }
+  const pyrOff = 32 + YEARS*STRIDE;
+  const setOff = pyrOff + YEARS*42;
+  const fiscalOff = setOff + NSET*SSTRIDE;
+  const fiscal = [];
+  for (let i=0;i<YEARS;i++){
+    const o = fiscalOff + i*12, g = k => flat[o+k];
+    fiscal.push({pensioners:g(0), contributors:g(1), ratio:g(2), spend:g(3),
+      deficit:g(4), replacement:g(5), required:g(6), debt:g(7), assets:g(8),
+      second:g(9), total:g(10), inflow:g(11)});
+  }
+  return {flat, rows, pyrOff, setOff, fiscal};
+}
+let timer = null;
+function schedule(){
+  $("status").textContent = "computing…";
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    const t0 = performance.now();
+    data = parse(await runSim(params));
+    $("status").textContent = `Rust core · ${Math.round(performance.now()-t0)} ms · ${wasm ? "WASM" : "desktop"}`;
+    render();
+  }, 220);
+}
+
+// ---- rendering
+function setupCanvas(cv){
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.height;
+  cv.width = w*dpr; cv.height = h*dpr; cv.style.height = h+"px";
+  const ctx = cv.getContext("2d"); ctx.scale(dpr,dpr);
+  return [ctx, w, h];
+}
+function lineChart(cv, series, yfmt){
+  const [ctx,w,h] = setupCanvas(cv);
+  const padL=58,padR=10,padT=10,padB=24, iw=w-padL-padR, ih=h-padT-padB;
+  let ymax=0; for (const s of series) for (const v of s.values) ymax=Math.max(ymax,v);
+  ymax*=1.06;
+  ctx.strokeStyle="#3a3226"; ctx.fillStyle="#b3a58d"; ctx.font="11px system-ui";
+  for (let i=0;i<=4;i++){
+    const y=padT+ih-ih*i/4;
+    ctx.beginPath(); ctx.moveTo(padL,y); ctx.lineTo(w-padR,y); ctx.stroke();
+    ctx.textAlign="right"; ctx.fillText(yfmt(ymax*i/4), padL-6, y+4);
+  }
+  ctx.textAlign="center";
+  for (const yr of [2025,2050,2075,2100]){
+    const x=padL+iw*(yr-START)/(YEARS-1);
+    ctx.fillText(yr,x,h-6);
+  }
+  const selYear = +$("year").value;
+  const sx = padL+iw*(selYear-START)/(YEARS-1);
+  ctx.strokeStyle="#e0a45888"; ctx.beginPath(); ctx.moveTo(sx,padT); ctx.lineTo(sx,padT+ih); ctx.stroke();
+  for (const s of series){
+    ctx.strokeStyle=s.color; ctx.lineWidth=s.width||2;
+    ctx.setLineDash(s.dash||[]);
+    ctx.beginPath();
+    s.values.forEach((v,i)=>{
+      const x=padL+iw*i/(YEARS-1), y=padT+ih-ih*v/ymax;
+      i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+    });
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+}
+function drawMap(yearIdx){
+  const cv=$("map"); const [ctx,w,h]=setupCanvas(cv);
+  // Bulgaria outline in lon/lat, projected like the settlements
+  const proj=(lon,lat)=>[(lon-22.30)/6.40, 1-(lat-41.15)/3.15];
+  const outline=[[22.36,44.21],[23.2,43.98],[24.2,43.72],[25.2,43.85],[26.2,43.95],[27.2,44.05],
+    [28.05,43.95],[28.60,43.72],[28.58,43.30],[27.95,42.90],[27.47,42.50],[27.78,42.20],[28.02,41.98],
+    [27.30,41.95],[26.60,41.72],[25.95,41.55],[25.20,41.38],[24.60,41.25],[23.90,41.35],[23.35,41.35],
+    [22.95,41.78],[22.55,42.05],[22.38,42.48],[22.55,42.88],[22.36,43.30],[22.42,43.78]]
+    .map(([lon,lat])=>proj(lon,lat));
+  ctx.beginPath();
+  outline.forEach(([x,y],i)=> i?ctx.lineTo(x*w,y*h):ctx.moveTo(x*w,y*h));
+  ctx.closePath();
+  ctx.fillStyle="#211b13"; ctx.fill();
+  ctx.strokeStyle="#4a3f2c"; ctx.stroke();
+  const flat=data.flat;
+  const draw=(kindWanted)=>{
+    for (let i=0;i<NSET;i++){
+      const o=data.setOff+i*SSTRIDE;
+      const kind=flat[o+2];
+      if (kindWanted ? kind>2 : kind<=2) continue;
+      const pop=flat[o+9+yearIdx];
+      const x=flat[o]*w, y=flat[o+1]*h;
+      let r, color;
+      if (pop<1){ r=1.4; color="#5a4a3a"; }
+      else if (pop<50){ r=1.7; color="#e8a13c"; }
+      else if (pop<300){ r=2.0; color="#d8c26a"; }
+      else { r=Math.min(7, 1.6+Math.sqrt(pop)/28); color="#5fc4b5"; }
+      if (ensembleData && $("riskMap").checked && pop>=1){
+        const year=START+yearIdx;
+        const prob=ensembleData.extinctYears[i].filter(y=>y!==0&&y<=year).length/ensembleData.runs;
+        const hue=140-140*prob;
+        color=`hsl(${hue},65%,${38+22*prob}%)`;
+        r=Math.max(r,1.8);
+      }
+      ctx.fillStyle=color;
+      ctx.beginPath(); ctx.arc(x,y,r,0,6.283); ctx.fill();
+      if (kind<=2 && pop>=1){
+        ctx.strokeStyle="#f0e7d8aa"; ctx.lineWidth=0.7;
+        ctx.beginPath(); ctx.arc(x,y,r+1.2,0,6.283); ctx.stroke();
+      }
+    }
+  };
+  draw(false); draw(true);
+  if (selectedPlace>=0){
+    const o=data.setOff+selectedPlace*SSTRIDE;
+    ctx.strokeStyle="#f0e7d8"; ctx.lineWidth=1.6;
+    ctx.beginPath(); ctx.arc(flat[o]*w, flat[o+1]*h, 8, 0, 6.283); ctx.stroke();
+  }
+  ctx.fillStyle="#b3a58d"; ctx.font="11px system-ui"; ctx.textAlign="left";
+  for (const [label,lon,lat] of [["Sofia",23.32,42.70],["Varna",27.91,43.21],
+      ["Plovdiv",24.75,42.15],["Vidin",22.87,43.99],["Burgas",27.47,42.50],["Ruse",25.97,43.85]]){
+    const [x,y]=proj(lon,lat);
+    ctx.fillText(label, x*w+6, y*h-5);
+  }
+}
+function drawPyramid(yearIdx){
+  const cv=$("pyramid"); const [ctx,w,h]=setupCanvas(cv);
+  $("pyrYear").textContent = "· " + (START+yearIdx);
+  const flat=data.flat, groups=21;
+  let max=0;
+  for (let g=0;g<groups;g++) for (let s=0;s<2;s++)
+    max=Math.max(max, flat[data.pyrOff+(yearIdx*21+g)*2+s], flat[data.pyrOff+g*2+s]);
+  const mid=w/2, bh=(h-28)/groups;
+  ctx.font="10.5px system-ui";
+  for (let g=0;g<groups;g++){
+    const y=h-18-(g+1)*bh;
+    const m=flat[data.pyrOff+(yearIdx*21+g)*2], f=flat[data.pyrOff+(yearIdx*21+g)*2+1];
+    const m0=flat[data.pyrOff+g*2], f0=flat[data.pyrOff+g*2+1];
+    ctx.fillStyle="#5fc4b5";
+    ctx.fillRect(mid-(mid-42)*m/max, y+1, (mid-42)*m/max, bh-2);
+    ctx.fillStyle="#e0a458";
+    ctx.fillRect(mid, y+1, (mid-42)*f/max, bh-2);
+    ctx.strokeStyle="#f0e7d8bb"; ctx.lineWidth=1;
+    ctx.strokeRect(mid-(mid-42)*m0/max, y+1, (mid-42)*m0/max, bh-2);
+    ctx.strokeRect(mid, y+1, (mid-42)*f0/max, bh-2);
+    if (g%2===0){
+      ctx.fillStyle="#b3a58d"; ctx.textAlign="right";
+      ctx.fillText(g===20?"100+":(g*5)+"-"+(g*5+4), 40, y+bh-2);
+    }
+  }
+}
+function classRows(yearIdx){
+  const flat=data.flat;
+  const classes=[
+    ["Sofia", s=>s.kind===0],["Large cities",s=>s.kind===1],["Towns",s=>s.kind===2],
+    ["Villages 1000+",s=>s.kind===3&&s.pop0>=1000],
+    ["Villages 300–999",s=>s.kind===3&&s.pop0>=300&&s.pop0<1000],
+    ["Villages 50–299",s=>s.kind===3&&s.pop0>=50&&s.pop0<300],
+    ["Villages 1–49",s=>s.kind===3&&s.pop0>=1&&s.pop0<50],
+  ];
+  const sets=[];
+  for (let i=0;i<NSET;i++){
+    const o=data.setOff+i*SSTRIDE;
+    sets.push({kind:flat[o+2],region:flat[o+3],pop0:flat[o+4],district:flat[o+8],pop:flat[o+9+yearIdx],popEnd:flat[o+9+YEARS-1]});
+  }
+  let html="<tr><th>Class (by 2025 size)</th><th>Places</th><th>2025</th><th>"+(START+yearIdx)+"</th><th>Change</th><th>Now empty</th></tr>";
+  for (const [name,f] of classes){
+    const sel=sets.filter(f);
+    const p0=sel.reduce((a,s)=>a+s.pop0,0), p1=sel.reduce((a,s)=>a+s.pop,0);
+    const empty=sel.filter(s=>s.pop<1).length;
+    html+=`<tr><td>${name}</td><td>${fmt(sel.length)}</td><td>${fmt(p0)}</td><td>${fmt(p1)}</td>
+      <td>${p0?((p1/p0-1)*100).toFixed(0)+"%":"—"}</td><td>${fmt(empty)}</td></tr>`;
+  }
+  $("classTable").innerHTML=html;
+  let rh="<tr><th>Region</th><th>2025</th><th>"+(START+yearIdx)+"</th><th>Change</th></tr>";
+  REGIONS.forEach((name,r)=>{
+    const sel=sets.filter(s=>s.region===r);
+    const p0=sel.reduce((a,s)=>a+s.pop0,0), p1=sel.reduce((a,s)=>a+s.pop,0);
+    rh+=`<tr><td>${name}</td><td>${fmt(p0)}</td><td>${fmt(p1)}</td><td>${((p1/p0-1)*100).toFixed(0)}%</td></tr>`;
+  });
+  $("regionTable").innerHTML=rh;
+}
+function insights(){
+  const rows=data.rows, r0=rows[0], r50=rows[25], rEnd=rows[YEARS-1];
+  const cross=(f)=>{ const r=rows.find(f); return r?r.year:null; };
+  const items=[];
+  items.push(`Population: <b>${fmtM(r0.pop)}</b> (2025) → <b>${fmtM(r50.pop)}</b> (2050) → <b>${fmtM(rEnd.pop)}</b> (2100).`);
+  const y5=cross(r=>r.pop<5e6), y4=cross(r=>r.pop<4e6);
+  if (y5) items.push(`Falls below 5 million in <b>${y5}</b>${y4?`, below 4 million in <b>${y4}</b>`:""}.`);
+  else items.push(`Stays above 5 million through 2100.`);
+  items.push(`Empty settlements: <b>${fmt(r0.empty)}</b> → <b>${fmt(r50.empty)}</b> (2050) → <b>${fmt(rEnd.empty)}</b> (2100); `+
+    `another <b>${fmt(rEnd.under50)}</b> places have 1–49 residents in 2100.`);
+  const y1000=cross(r=>r.empty>=1000);
+  if (y1000) items.push(`The 1,000th settlement empties in <b>${y1000}</b>.`);
+  items.push(`Schools (est.): <b>${fmt(r0.schools)}</b> → <b>${fmt(rEnd.schools)}</b>; hospitals <b>${fmt(r0.hospitals)}</b> → <b>${fmt(rEnd.hospitals)}</b>; `+
+    `settlements with a clinic <b>${fmt(r0.clinics)}</b> → <b>${fmt(rEnd.clinics)}</b>.`);
+  items.push(`Aged 65+: <b>${(r0.share65*100).toFixed(1)}%</b> → <b>${(rEnd.share65*100).toFixed(1)}%</b>; `+
+    `old-age dependency <b>${r0.oldDep.toFixed(0)}</b> → <b>${rEnd.oldDep.toFixed(0)}</b> per 100 working-age.`);
+  items.push(`Sofia's share of the country: <b>${(100*r0.sofia/r0.pop).toFixed(1)}%</b> → <b>${(100*rEnd.sofia/rEnd.pop).toFixed(1)}%</b>. `+
+    `Northwest region: <b>${fmt(r0.nw)}</b> → <b>${fmt(rEnd.nw)}</b>.`);
+  if (rEnd.revived>0) items.push(`<b>${fmt(rEnd.revived)}</b> empty settlements were revived by in-migration.`);
+  if (NAMES){
+    const byD={};
+    for (let i=0;i<NSET;i++){
+      const o=data.setOff+i*SSTRIDE, d=NAMES[i][3];
+      byD[d]=byD[d]||{empty0:0,emptyEnd:0,total:0};
+      byD[d].total++;
+      if (data.flat[o+4]<1) byD[d].empty0++;
+      if (data.flat[o+9+YEARS-1]<1) byD[d].emptyEnd++;
+    }
+    const top=Object.entries(byD).sort((a,b)=>b[1].emptyEnd-a[1].emptyEnd).slice(0,3);
+    items.push(`Empty settlements by 2100 concentrate in: `+top.map(([d,v])=>
+      `<b>${d}</b> ${fmt(v.empty0)} → ${fmt(v.emptyEnd)} of ${fmt(v.total)}`).join(", ")+".");
+  }
+  $("insights").innerHTML = items.map(t=>`<li>${t}</li>`).join("");
+}
+function render(){
+  if (!data) return;
+  const year=+$("year").value, yi=year-START, r=data.rows[yi], r0=data.rows[0];
+  $("yearLabel").textContent=year;
+  const tile=(v,k,d)=>`<div class="tile"><div class="v">${v}</div><div class="k">${k}</div><div class="d">${d||""}</div></div>`;
+  $("tiles").innerHTML =
+    tile(fmtM(r.pop),"Population", ((r.pop/r0.pop-1)*100).toFixed(1)+"% vs 2025") +
+    tile(fmt(r.births||50241),"Births / yr", "deaths "+fmt(r.deaths||99479)) +
+    tile(r.meanAge.toFixed(1),"Mean age","65+ "+(r.share65*100).toFixed(1)+"%") +
+    tile(r.oldDep.toFixed(0),"Old-age dependency","per 100 aged 15–64") +
+    tile(fmt(r.empty),"Empty settlements","+"+fmt(r.under50)+" with 1–49 people") +
+    tile(fmt(r.schools),"Schools (est.)",fmt(r.schoolPlaces)+" settlements have one") +
+    tile(fmt(r.hospitals),"Hospitals",fmt(r.clinics)+" settlements with a clinic") +
+    tile((100*r.urban/r.pop).toFixed(1)+"%","Urban share","Sofia "+fmtM(r.sofia));
+  const series=[
+    {values:data.rows.map(x=>x.pop),color:"#e0a458",width:2.6},
+    {values:data.rows.map(x=>x.urban),color:"#5fc4b5"},
+    {values:data.rows.map(x=>x.rural),color:"#e06c5a"},
+  ];
+  if (baselineRows) series.push({values:baselineRows.map(x=>x.pop),color:"#8a7c63",dash:[5,4],width:1.6});
+  lineChart($("chartPop"), series, v=>(v/1e6).toFixed(1)+"M");
+  lineChart($("chartSvc"), [
+    {values:data.rows.map(x=>x.empty),color:"#e06c5a",width:2.4},
+    {values:data.rows.map(x=>x.under50),color:"#e8a13c"},
+    {values:data.rows.map(x=>x.schools),color:"#5fc4b5"},
+  ], v=>fmt(v));
+  const F=data.fiscal, f=F[yi];
+  lineChart($("chartFiscal"), [
+    {values:F.map(x=>x.spend),color:"#e06c5a",width:2.4},
+    {values:F.map(x=>x.deficit),color:"#e8a13c",width:2.2},
+    {values:F.map(x=>x.ratio*5),color:"#5fc4b5"},
+  ], v=>v.toFixed(0)+"%");
+  lineChart($("chartFiscal2"), [
+    {values:F.map(x=>x.contributors),color:"#5fc4b5",width:2.4},
+    {values:F.map(x=>x.pensioners),color:"#e0a458",width:2.4},
+  ], v=>(v/1e6).toFixed(1)+"M");
+  $("pillarInfo").innerHTML =
+    `Second pillar (UPF): assets <b>${f.assets.toFixed(0)}% of GDP</b> in ${year} `+
+    `(€13.9B, 12.6% of GDP at end-2025, FSC), inflow ${f.inflow.toFixed(2)}% of GDP/yr. `+
+    `Average UPF pension adds <b>${Math.round(f.second*100)}%</b> of insurable income; `+
+    `total replacement (NOI+UPF) <b>${Math.round(f.total*100)}%</b>. `+
+    (F[YEARS-1].assets<1 ? `At this return the fund is <b>exhausted before 2100</b> — `+
+      `a 5% pillar earning barely above wage growth cannot sustain its promised `+
+      `replacement rate once the support ratio falls toward 1.15.` :
+      `Fund still holds ${F[YEARS-1].assets.toFixed(0)}% of GDP in 2100.`);
+  $("fiscalInfo").innerHTML =
+    `In <b>${year}</b>: ${fmt(f.pensioners)} pensioners, ${fmt(f.contributors)} insured `+
+    `(<b>${f.ratio.toFixed(2)}</b> per pensioner), spending <b>${f.spend.toFixed(1)}% of GDP</b>, `+
+    `deficit <b>${f.deficit.toFixed(1)}% of GDP</b> covered by the state budget. `+
+    `Average pension is ${Math.round(f.replacement*100)}% of average insurable income; `+
+    `balancing on contributions alone would need a <b>${Math.round(f.required*100)}%</b> rate. `+
+    `If every deficit were debt-financed at 3% real, accumulated pension debt reaches `+
+    `${Math.round(F[YEARS-1].debt)}% of GDP by 2100.`;
+  drawMap(yi); drawPyramid(yi); classRows(yi); insights();
+}
+$("year").addEventListener("input", ()=>{ render(); if (selectedPlace>=0) showPlace(selectedPlace); });
+$("play").onclick=()=>{
+  if (playing){ clearInterval(playing); playing=null; $("play").textContent="▶ Play"; return; }
+  if (+$("year").value>=2100) $("year").value=2025;
+  $("play").textContent="⏸ Pause";
+  playing=setInterval(()=>{
+    let y=+$("year").value+1;
+    if (y>2100){ clearInterval(playing); playing=null; $("play").textContent="▶ Play"; return; }
+    $("year").value=y; render();
+  },140);
+};
+$("feedbackBtn").onclick=async()=>{
+  $("feedbackOut").textContent="running counterfactual…";
+  const off=parse(await runSim({...params, feedback:0}));
+  const a=data.rows[YEARS-1], b=off.rows[YEARS-1], a50=data.rows[25], b50=off.rows[25];
+  $("feedbackOut").innerHTML =
+    `With feedback off, by 2100: population <b>${fmtM(b.pop)}</b> (vs ${fmtM(a.pop)}), `+
+    `empty settlements <b>${fmt(b.empty)}</b> (vs ${fmt(a.empty)}), schools <b>${fmt(b.schools)}</b> (vs ${fmt(a.schools)}). `+
+    `By 2050 the loop alone accounts for <b>${fmt(a50.empty-b50.empty)}</b> extra empty settlements.`;
+};
+window.addEventListener("resize", ()=>render());
+$("riskMap").addEventListener("change", ()=>render());
+$("targetingBtn").onclick=async()=>{
+  if (!NAMES){ $("targetingOut").innerHTML='<span class="hint">settlement names not loaded yet</span>'; return; }
+  const btn=$("targetingBtn"); btn.disabled=true;
+  const agg=(flat)=>{
+    const setOff=32+YEARS*STRIDE+YEARS*42, m=new Map();
+    for (let i=0;i<NSET;i++){
+      const o=setOff+i*SSTRIDE, key=NAMES[i][2]+"|"+NAMES[i][3];
+      let r=m.get(key);
+      if (!r){ r={muni:NAMES[i][2], district:NAMES[i][3], n:0, pop25:0, pop50:0, e50:0, e00:0}; m.set(key,r); }
+      r.n++; r.pop25+=flat[o+9]; r.pop50+=flat[o+9+25];
+      if (flat[o+9+25]<0.6) r.e50++;
+      if (flat[o+9+75]<0.6) r.e00++;
+    }
+    return m;
+  };
+  $("targetingOut").innerHTML='<span class="hint">running baseline…</span>';
+  await new Promise(r=>setTimeout(r,10));
+  const base=agg(await runSim(params));
+  $("targetingOut").innerHTML='<span class="hint">running intervention L1…</span>';
+  await new Promise(r=>setTimeout(r,10));
+  const l1=agg(await runSim({...params, jobs:50, remote:40, school:90, health:90}));
+  $("targetingOut").innerHTML='<span class="hint">running intervention L2…</span>';
+  await new Promise(r=>setTimeout(r,10));
+  const l2=agg(await runSim({...params, jobs:100, remote:100, school:100, health:100}));
+  const rows=[];
+  for (const [key,b] of base){
+    const a=l1.get(key), c=l2.get(key);
+    const gain=a.pop50/Math.max(b.pop50,1)-1;
+    const avoided=b.e00-c.e00;
+    const decline=1-b.pop50/Math.max(b.pop25,1);
+    let cls;
+    if (b.e50/b.n<0.10 && decline<0.15) cls="safe";
+    else if (c.e00/c.n>0.40 && gain<0.08) cls="critical";
+    else if (avoided>=2 || gain>=0.08) cls="savable";
+    else cls="declining";
+    rows.push({...b, pop50l1:a.pop50, e00l2:c.e00, gain, avoided, cls,
+      score:avoided+(a.pop50-b.pop50)/5000});
+  }
+  const count=c=>rows.filter(r=>r.cls===c).length;
+  const savable=rows.filter(r=>r.cls==="savable").sort((a,b)=>b.score-a.score).slice(0,15);
+  const critical=rows.filter(r=>r.cls==="critical")
+    .sort((a,b)=>b.e00l2/b.n-a.e00l2/a.n).slice(0,8);
+  const table=(list,cols)=>"<table><tr>"+cols.map(c=>`<th>${c[0]}</th>`).join("")+"</tr>"+
+    list.map(r=>"<tr>"+cols.map(c=>`<td>${c[1](r)}</td>`).join("")+"</tr>").join("")+"</table>";
+  $("targetingOut").innerHTML =
+    `<div class="hint" style="margin-bottom:8px"><b>${rows.length} municipalities</b> — `+
+    `safe ${count("safe")}, savable ${count("savable")}, declining ${count("declining")}, critical ${count("critical")}.</div>`+
+    `<h2>Most savable</h2>`+table(savable,[
+      ["Municipality",r=>r.muni],["District",r=>r.district],
+      ["Pop 2025",r=>fmt(r.pop25)],["Pop 2050",r=>fmt(r.pop50)],
+      ["Pop 2050 +L1",r=>fmt(r.pop50l1)],
+      ["Empty 2100",r=>r.e00+" → "+r.e00l2+" (L2)"]])+
+    `<h2 style="margin-top:12px">Most critical</h2>`+table(critical,[
+      ["Municipality",r=>r.muni],["District",r=>r.district],
+      ["Pop 2025",r=>fmt(r.pop25)],
+      ["Empty 2100 even at L2",r=>r.e00l2+"/"+r.n+" settlements"]]);
+  btn.disabled=false;
+};
+$("ensembleBtn").onclick=async()=>{
+  const RUNS=24;
+  const btn=$("ensembleBtn"); btn.disabled=true;
+  const extinctYears=Array.from({length:NSET},()=>[]);
+  const emptyByYear=Array.from({length:YEARS},()=>[]);
+  let pop2050=0, pop2100=0;
+  for (let run=0; run<RUNS; run++){
+    $("ensembleOut").textContent=`running ensemble… ${run+1}/${RUNS} (each run is a full 2025–2100 simulation)`;
+    await new Promise(r=>setTimeout(r,10));
+    const flat=await runSim(params, 1000003+7919*run, true);
+    const parsed=parse(flat);
+    pop2050+=parsed.rows[25].pop; pop2100+=parsed.rows[YEARS-1].pop;
+    parsed.rows.forEach((row,yi)=>emptyByYear[yi].push(row.empty));
+    for (let i=0;i<NSET;i++) extinctYears[i].push(flat[parsed.setOff+i*SSTRIDE+5]);
+  }
+  ensembleData={runs:RUNS, extinctYears};
+  $("riskMap").disabled=false;
+  const band=yi=>{
+    const v=[...emptyByYear[yi]].sort((a,b)=>a-b);
+    return {mean:v.reduce((a,b)=>a+b,0)/v.length, p10:v[Math.floor(v.length*0.1)], p90:v[Math.floor(v.length*0.9)]};
+  };
+  const b50=band(25), b00=band(YEARS-1);
+  const risk50=extinctYears.filter(ys=>ys.filter(y=>y!==0&&y<=2050).length>RUNS/2).length;
+  const risk00=extinctYears.filter(ys=>ys.filter(y=>y!==0&&y<=2100).length>RUNS/2).length;
+  $("ensembleOut").innerHTML=
+    `Ensemble of ${RUNS} stochastic runs: population 2050 mean <b>${fmtM(pop2050/RUNS)}</b>, 2100 <b>${fmtM(pop2100/RUNS)}</b>. `+
+    `Empty settlements 2050: mean <b>${fmt(b50.mean)}</b> (80% band ${fmt(b50.p10)}–${fmt(b50.p90)}); `+
+    `2100: mean <b>${fmt(b00.mean)}</b> (band ${fmt(b00.p10)}–${fmt(b00.p90)}). `+
+    `Places more likely empty than not: <b>${fmt(risk50)}</b> by 2050, <b>${fmt(risk00)}</b> by 2100. `+
+    `Tick the map option to see extinction risk by place; click a settlement for its probabilities.`;
+  btn.disabled=false;
+  if (selectedPlace>=0) showPlace(selectedPlace);
+  render();
+};
+
+async function loadNames(){
+  try{
+    if (wasm && wasm.bg_names){
+      const ptr=wasm.bg_names(), len=wasm.bg_names_len();
+      const bytes=new Uint8Array(wasm.memory.buffer, ptr, len).slice();
+      NAMES=JSON.parse(new TextDecoder().decode(bytes));
+    } else {
+      NAMES=await (await fetch("/api/names")).json();
+    }
+  }catch(e){ NAMES=null; }
+}
+function showPlace(i){
+  selectedPlace=i;
+  if (!NAMES || !data || i<0){ $("placeInfo").innerHTML=""; return; }
+  const [bg,en,muni,district]=NAMES[i];
+  const o=data.setOff+i*SSTRIDE, flat=data.flat;
+  const yi=+$("year").value-START;
+  const at=y=>flat[o+9+(y-START)];
+  const extinct=flat[o+5];
+  $("placeInfo").innerHTML=
+    `<b>${bg}</b> (${en}), общ. ${muni}, обл. ${district} — `+
+    `2025: <b>${fmt(at(2025))}</b> · ${$("year").value}: <b>${fmt(at(+$("year").value))}</b> · `+
+    `2050: <b>${fmt(at(2050))}</b> · 2100: <b>${fmt(at(2100))}</b>`+
+    (extinct>START?` · empties in <b>${extinct}</b> in this scenario`
+      : extinct===START?` · already empty in 2025`:"")+
+    (flat[o+6]?` · has a school in 2100`:"")+(flat[o+7]?` · has a clinic in 2100`:"")+
+    (ensembleData?` · <b>P(empty by 2050) ${Math.round(100*ensembleData.extinctYears[i].filter(y=>y!==0&&y<=2050).length/ensembleData.runs)}%</b>`+
+      ` · P(empty by 2100) ${Math.round(100*ensembleData.extinctYears[i].filter(y=>y!==0&&y<=2100).length/ensembleData.runs)}%`:"");
+  drawMap(yi);
+}
+$("map").addEventListener("click", e=>{
+  if (!data) return;
+  const rect=e.target.getBoundingClientRect();
+  const mx=(e.clientX-rect.left)/rect.width, my=(e.clientY-rect.top)/rect.height;
+  let best=-1, bestD=1e9;
+  for (let i=0;i<NSET;i++){
+    const o=data.setOff+i*SSTRIDE;
+    const dx=data.flat[o]-mx, dy=(data.flat[o+1]-my)*0.75;
+    const d=dx*dx+dy*dy;
+    if (d<bestD){ bestD=d; best=i; }
+  }
+  if (best>=0) showPlace(best);
+});
+$("placeSearch").addEventListener("input", e=>{
+  const q=e.target.value.trim().toLowerCase();
+  const box=$("placeResults");
+  if (!NAMES || q.length<2){ box.innerHTML=""; return; }
+  const hits=[];
+  for (let i=0;i<NSET && hits.length<12;i++){
+    const [bg,en,muni,district]=NAMES[i];
+    if (bg.toLowerCase().includes(q) || en.toLowerCase().includes(q)) hits.push(i);
+  }
+  box.innerHTML=hits.map(i=>{
+    const [bg,en,muni,district]=NAMES[i];
+    const pop=data?data.flat[data.setOff+i*SSTRIDE+4]:0;
+    return `<a href="#" data-i="${i}" style="color:var(--accent);text-decoration:none">${bg}</a> `+
+      `<span style="color:var(--muted)">(${en}, общ. ${muni}, обл. ${district} · ${fmt(pop)})</span>`;
+  }).join("<br>") || "no match";
+  box.querySelectorAll("a").forEach(a=>a.onclick=ev=>{
+    ev.preventDefault(); showPlace(+a.dataset.i);
+  });
+});
+
+(async()=>{
+  syncControls();
+  await initWasm();
+  await loadNames();
+  baselineRows = parse(await runSim(PRESETS["Baseline"])).rows;
+  data = parse(await runSim(params));
+  $("status").textContent = `Rust core · ${wasm ? "WASM" : "desktop"}`;
+  render();
+})();
+</script>
+</body>
+</html>

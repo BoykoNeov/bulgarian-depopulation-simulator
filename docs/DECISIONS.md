@@ -1,0 +1,133 @@
+# Decision log
+
+- **D1. One Rust core, zero crates.** Desktop CLI/GUI and the browser (WASM,
+  hand-written exports, no wasm-bindgen) compile the same `src/lib.rs`.
+  No parallel JavaScript model. The GUI serves the same `ui.html` and
+  answers `/api/sim` with the native core; the web build embeds the WASM
+  core in that same page.
+- **D2. Settlements, not just cohorts.** A national Leslie matrix cannot
+  produce village extinction or school closure. The population therefore
+  lives in 5,256 synthetic settlements (NSI count: 257 towns, 4,999
+  villages) with sizes drawn from NSI bins and rescaled to the exact
+  urban/rural anchor totals, bin-preserving so the 192 empty and ~1,280
+  settlements with 1–49 residents hold by construction.
+- **D3. Archetypes, not geocoding.** Settlements are assigned to statistical
+  regions with depopulation-weighted probabilities and placed schematically.
+  The map shows pattern, not named villages. (Real settlement-level NSI
+  data would be the upgrade path; it changes D3, not the engine.)
+- **D4. Calibration anchors before scenarios.** 14 anchors (NSI end-2025,
+  schools 2024, life expectancy, UN-medium 2050 ratio as a soft anchor,
+  conservation) printed by `bg-depop validate`; 14/14 pass at v0.1.0.
+  The ~10% first-year births bias is recorded in MODEL.md, not hidden.
+- **D5. Baseline net migration ≈ 0.** 2025 net migration was about +35k,
+  offsetting most of the −49k natural decrease; treating that as a trend
+  would flatter every scenario. Baseline uses −2k/yr; return/emigration
+  presets span the plausible range.
+- **D6. Feedback elasticities are levers, including 0.** Closure effects
+  (family out-migration +55%, old-age out-migration +30% without a clinic,
+  fertility −7% without a school, old-age mortality +4.5% without a
+  clinic, in-migration bonuses for services) are assumptions scaled by one
+  user lever. Zero gives the no-feedback counterfactual in one click.
+- **D7. Hysteresis on services.** Schools/clinics/hospitals close below
+  0.7–0.75× threshold and reopen only above 1.35–1.5×, so a settlement
+  hovering at the threshold does not flicker, and reopening is harder than
+  keeping — as in reality.
+- **D8. Lumpy migration.** Destination weight for villages under 50 is
+  discounted by (pop/50)^1.5. Without this, deterministic fractional
+  in-migration trickles into every hamlet and nothing ever goes extinct —
+  a modelling artefact, not a finding.
+- **D9. Extinction snap at 0.6 expected residents**, absorbing except for
+  remote-work revival weight (strongest near cities). The snap is the only
+  conservation leak and is measured and reported.
+- **D10. Deterministic, seeded.** Settlement generation is seeded; a run is
+  a pure function of the nine levers. No demographic stochasticity in v1 —
+  recorded as a limitation, with small-number stochasticity the natural
+  v2 for extinction timing.
+
+- **D11. Real roster replaces archetypes (v0.2.0).** Boyko chose real NSI
+  settlement-level data. Population by EKATTE at 31.12.2025 and 31.12.2024
+  comes from the NSI National Register of Populated Places report export
+  (the register's Excel export endpoint; no public bulk file exists, and
+  the credentialed API was not needed). Coordinates are OpenStreetMap-derived
+  via the Bulgaria-geocoding dataset, joined on EKATTE (5,252/5,256 matched;
+  4 new/renamed settlements centroid-placed and listed by the build script).
+  District out-migration multipliers are derived from each district's real
+  2024→2025 change, damped for the exceptional 2025 immigration. Distance
+  to a city is now real haversine distance to the nearest 50k+ settlement.
+  Age structure per settlement remains modelled — NSI does not publish
+  single-year age by village — and that caveat is stated wherever a named
+  place is shown. Anchors for population, empty, 1–49, Sofia and the
+  Gabrovo+Veliko Tarnovo empty count are now exact by construction; the
+  remaining anchors still test the modelled age structure and dynamics.
+  The real roster empties much more slowly than the archetypes did, and
+  that slower pace matches the observed 2024→2025 empty-settlement change.
+
+- **D12. Hybrid stochastic extinction (v0.3.0).** Boyko chose stochastic
+  small-village extinction. Settlements under 200 people become
+  integer-valued (largest-remainder rounding of the modelled age
+  structure) with binomial deaths and out-migration per cohort, Poisson
+  births, and Poisson whole-person in-migration sampled from the migrant
+  pool; larger settlements stay deterministic because their relative
+  demographic noise is negligible and full stochasticity would cost an
+  order of magnitude more compute for no signal. A settlement crossing
+  below 200 mid-run is integerized then. Empty settlements get a small
+  base revival weight in stochastic mode, calibrated to the observed
+  10 revivals in 2025. Extinction is then a random event: the ensemble
+  (CLI `ensemble`, UI button, 24 runs) reports empty-count bands and
+  per-settlement P(empty by 2050/2100) with an extinction-risk map.
+  Individual runs do not conserve population exactly (migration is
+  lumpy); the ensemble mean does, approximately. Deterministic mode is
+  unchanged and remains the validation surface.
+
+- **D13. Pension/fiscal module (v0.4.0).** Boyko chose the fiscal module.
+  Computed in the Rust core from the simulated national age structure, not
+  per settlement: insured-person rates by age group scaled to NOI's 2.845M
+  insured (2025), pension receipt = coverage above the statutory retirement
+  age (sex-averaged 63.6 in 2025 rising to 65 by 2037, plus lever) plus
+  disability/survivor/early rates below it, calibrated to 2.06M pensioners.
+  Average pension starts at 53.4% of average insurable income (EUR 499 /
+  934 per month, NOI 2025) and drifts under indexation (Swiss rule = 50% of
+  real wage growth by default) with new pensioners entering at the 2025
+  replacement rate. GDP (EUR 110B in 2025) grows with contributor numbers
+  times productivity growth, so spending/deficit shares are demographic
+  ratios, not nominal forecasts. Outputs: pensioners, insured, support
+  ratio, spending and deficit % GDP, replacement rate, the contribution
+  rate that would balance, and accumulated debt if deficits were
+  debt-financed at 3% real (illustrative). Headline: spending stays near
+  10.5% of GDP because pensioner numbers fall with population and Swiss
+  indexation erodes replacement — but the deficit stays near 5% of GDP
+  forever at a 19.8% contribution rate; balancing needs ~37%. The system
+  does not demographically self-heal; it is permanently half tax-financed.
+
+- **D14. Second pillar + reform bundles (v0.5.0).** Boyko chose it.
+  Universal pension funds anchored to FSC end-2025: assets EUR 13.85B
+  (12.6% of GDP), 4.13M accounts, 5% contribution, inflow 1.33% of GDP/yr.
+  Full-career second-pension replacement from the accumulation formula
+  (40 years, annuitised over 18): ~12% of insurable income at 2.5% real
+  return, matching FSC's estimate for the current model; ~18% at 4.5%
+  (multifund). NOI spending is calibrated net of the current pillar; a
+  bigger pillar lowers NOI pensions later via the statutory reduction
+  (85% offset), abolition unwinds it and transfers assets to NOI once.
+  Reform bundles in UI: status quo, multifund returns, pillar 2 to 8%
+  (diverted from NOI), abolish pillar 2, retire +3 with 25% indexation.
+  Headline: assets peak near 44% of GDP around 2050, then deplete — at
+  2.5% real return the fund is exhausted before 2100, because promised
+  payouts (~12% replacement) exceed what 5% contributions from a support
+  ratio falling to 1.17 can fund when returns barely beat wage growth.
+  Payouts are capped at available assets, so late-century second pensions
+  scale down in-model rather than the fund going negative.
+
+- **D15. Municipality targeting (v0.6.0).** Boyko chose it. Baseline vs
+  two intervention ladders (L1 jobs 50/remote 40/protection 90; L2 all
+  100), aggregated over 265 municipalities, classified safe / savable /
+  declining / critical. Extinction response is post-2050, so
+  classification uses 2100 empty counts plus 2050 population gain.
+  Intervention is a national lever, so ranking measures response
+  elasticity, not a per-municipality budget. Baseline result: safe 22,
+  savable 153, declining 87, critical 3 (Трявна, Елена, Златарица — the
+  Gabrovo/Veliko Tarnovo hamlet municipalities empty regardless). Most
+  savable by extinctions avoided: Габрово (91→32 empty by 2100 under L2),
+  Трън (41→8), Смолян (54→26), Дряново (47→20). Intervention also
+  redistributes: Велико Търново city municipality loses population under
+  L1 while its villages survive — saving villages costs the regional
+  centre some growth.

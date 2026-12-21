@@ -1,0 +1,26 @@
+[package]
+name = "bulgaria-depop"
+version = "0.6.0"
+edition = "2021"
+description = "Bulgarian depopulation simulator: cohort-component core, village extinction, school/hospital feedback. One Rust core for desktop and browser (WASM)."
+license = "MIT"
+
+[lib]
+name = "bulgaria_depop"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "bg-depop"
+path = "src/main.rs"
+
+[[bin]]
+name = "bg-depop-gui"
+path = "src/bin/bg-depop-gui.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
