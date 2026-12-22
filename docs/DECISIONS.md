@@ -195,3 +195,18 @@
   as demand falls; teachers dip then surplus as pupils shrink.
   7 new anchors (29 total), CLI `workforce`, workforce block appended
   to flatten layout (header[7]=12), scenario keys training/wfemig.
+
+- **D20. Diaspora stock & return pool (v0.11.0, 2026-12-22).** Boyko
+  chose it. Two age-structured pools from UN DESA International
+  Migrant Stock 2024: Türkiye 348,052 (mostly 1989 expulsion, older,
+  return capacity 0.2%/yr) and EU/rest 904,182 (Germany 338,439,
+  Spain 103,587, Greece 78,992; capacity 3.5%/yr). Gross decomposition:
+  emigration churn 13k/yr (NSI 2024: 13,002 emigrants, 18,205 BG
+  returnees of 52,189 immigrants), returnees = half of gross
+  immigration. Toggleable cap, default OFF (Boyko's toggle rule):
+  off = net lever exact as before, pool shadow-tracked; on = gross
+  flows both happen, return shortfall cuts effective net. Return
+  preset capped: +22k/yr sustained to ~2060s, then capacity binds,
+  net +13.6k by 2100, pop 5.36M vs 5.68M uncapped; Türkiye pool
+  348k -> 11k by 2100. 2 new anchors (31 total), CLI `diaspora
+  [scenario] [cap]`, scenario key diaspora=0/1, flatten header[8]=6.

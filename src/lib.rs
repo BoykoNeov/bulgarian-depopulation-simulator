@@ -95,6 +95,9 @@ pub struct Input {
     pub training: f64,
     /// Workforce attrition/emigration scale (1.0 = 2025 rates).
     pub wf_emigration: f64,
+    /// Cap return migration by the diaspora pool (toggleable; off =
+    /// net migration lever applies uncapped, pool tracked in shadow).
+    pub diaspora_cap: bool,
     pub seed: u64,
 }
 
@@ -124,6 +127,7 @@ impl Default for Input {
             optout: 0.0,
             training: 1.0,
             wf_emigration: 1.0,
+            diaspora_cap: false,
             seed: 0xB61A_2025,
         }
     }
@@ -164,6 +168,7 @@ pub fn parse_scenario_code(code: &str) -> Option<Input> {
             "optout" => inp.optout = v.clamp(0.0, 100.0) / 100.0,
             "training" => inp.training = v.clamp(25.0, 300.0) / 100.0,
             "wfemig" => inp.wf_emigration = v.clamp(0.0, 300.0) / 100.0,
+            "diaspora" => inp.diaspora_cap = v > 0.5,
             _ => {}
         }
     }
@@ -668,6 +673,9 @@ pub struct Output {
     pub history: Vec<f64>,
     pub settlements: Vec<Settlement>,
     pub conservation_error: f64,
+    /// Per year: [pool_eu, pool_tr, returnees, return_capacity,
+    /// effective_net, requested_net].
+    pub diaspora: Vec<[f64; 6]>,
 }
 
 /// One pass over all cohorts: year row + pyramid + settlement history,
@@ -775,6 +783,14 @@ fn destination_weight(st: &Settlement, pop: f64, inp: &Input) -> f64 {
 
 pub const STOCHASTIC_POP: f64 = 200.0;
 
+fn diaspora_cohorts(stock: f64, bands: &[(usize, usize, f64)]) -> [f64; AGES] {
+    let mut c = [0.0f64; AGES];
+    for &(lo, hi, share) in bands {
+        for a in lo..=hi { c[a] = stock * share / (hi - lo + 1) as f64; }
+    }
+    c
+}
+
 pub fn simulate(inp: &Input) -> Output {
     let mut settlements = load_settlements(inp.seed);
     let mut rng = Rng::new(inp.seed ^ 0x570C_2025);
@@ -790,6 +806,16 @@ pub fn simulate(inp: &Input) -> Output {
     let mut conservation_error = 0.0f64;
 
     record(&mut settlements, 0, 0.0, 0.0, 0.0, &mut rows, &mut pyramid, &mut history);
+
+    // Diaspora pools (D20): UN DESA 2024 stock born in Bulgaria abroad
+    // 1,252,234 = Türkiye 348,052 (mostly 1989 expulsion, older, low
+    // return) + rest 904,182 (Germany 338k, Spain 104k, Greece 79k...).
+    let mut pool_eu = diaspora_cohorts(904_182.0, &[(0,17,0.16),(18,29,0.20),
+        (30,44,0.34),(45,59,0.20),(60,74,0.08),(75,100,0.02)]);
+    let mut pool_tr = diaspora_cohorts(348_052.0, &[(0,17,0.06),(18,29,0.08),
+        (30,44,0.22),(45,59,0.30),(60,74,0.24),(75,100,0.10)]);
+    let mut diaspora: Vec<[f64; 6]> = vec![[904_182.0, 348_052.0, 0.0,
+        0.035 * 904_182.0 + 0.002 * 348_052.0, 0.0, inp.net_migration]];
 
     // Fertility differentials (region, school, capital) are normalised so
     // their births-weighted mean at the 2025 structure is exactly 1: the
@@ -960,9 +986,29 @@ pub fn simulate(inp: &Input) -> Output {
             }
         }
 
-        // Net international migration.
-        let net = inp.net_migration;
-        if net > 0.0 {
+        // International migration with diaspora pool (D20). Gross
+        // decomposition: emigration churn 13k/yr (NSI 2024: 13,002
+        // emigrants, 18,205 Bulgarian returnees among 52,189
+        // immigrants). Returnees are half of gross immigration;
+        // capacity is 3.5%/yr of the EU/rest pool + 0.2% of the
+        // Türkiye pool. Cap off (default): net lever applies exactly
+        // as before, pool tracked in shadow. Cap on: gross flows both
+        // happen and a return shortfall reduces effective net.
+        let requested = inp.net_migration;
+        let gross_emi = 13_000.0 + (-requested).max(0.0);
+        let gross_imm_req = 13_000.0 + requested.max(0.0);
+        let eu_stock: f64 = pool_eu.iter().sum();
+        let tr_stock: f64 = pool_tr.iter().sum();
+        let capacity = 0.035 * eu_stock + 0.002 * tr_stock;
+        let returnees = (0.5 * gross_imm_req).min(capacity);
+        let shortfall = 0.5 * gross_imm_req - returnees;
+        let (imm_settle, emi_settle, net) = if inp.diaspora_cap {
+            let imm = gross_imm_req - shortfall;
+            (imm, gross_emi, imm - gross_emi)
+        } else {
+            (requested.max(0.0), (-requested).max(0.0), requested)
+        };
+        if imm_settle > 0.0 {
             // Age profile: children, working-age bulge, some retirees.
             let prof: Vec<f64> = (0..AGES).map(|a| {
                 let x = a as f64;
@@ -985,7 +1031,7 @@ pub fn simulate(inp: &Input) -> Output {
                 let mut drawn = 0.0;
                 for (i, st) in settlements.iter_mut().enumerate() {
                     if st.pop_cache >= STOCHASTIC_POP { continue; }
-                    let arrivals = rng.poisson(net * w2[i] / wsum2) as i64;
+                    let arrivals = rng.poisson(imm_settle * w2[i] / wsum2) as i64;
                     drawn += arrivals as f64;
                     for _ in 0..arrivals {
                         let u = rng.f64() * psum;
@@ -994,7 +1040,7 @@ pub fn simulate(inp: &Input) -> Output {
                         st.cohorts[sex * AGES + age] += 1.0;
                     }
                 }
-                let remaining = (net - drawn).max(0.0);
+                let remaining = (imm_settle - drawn).max(0.0);
                 let det_wsum: f64 = settlements.iter().enumerate()
                     .filter(|(_, st)| st.pop_cache >= STOCHASTIC_POP)
                     .map(|(i, _)| w2[i]).sum();
@@ -1013,13 +1059,14 @@ pub fn simulate(inp: &Input) -> Output {
                 for (i, st) in settlements.iter_mut().enumerate() {
                     let share = w2[i] / wsum2;
                     for a in 0..AGES {
-                        let m = net * prof[a] / psum * share;
+                        let m = imm_settle * prof[a] / psum * share;
                         st.cohorts[a] += m * 0.5;
                         st.cohorts[AGES + a] += m * 0.5;
                     }
                 }
             }
-        } else if net < 0.0 {
+        }
+        if emi_settle > 0.0 {
             // Emigrants are drawn from ages 15-49, more from towns/villages.
             let mut denom = 0.0;
             let draws: Vec<f64> = settlements.iter().map(|st| {
@@ -1030,7 +1077,7 @@ pub fn simulate(inp: &Input) -> Output {
             }).collect();
             if denom > 0.0 {
                 for (i, st) in settlements.iter_mut().enumerate() {
-                    let take = -net * draws[i] / denom;
+                    let take = emi_settle * draws[i] / denom;
                     let base: f64 = (15..=49).map(|a| st.cohorts[a] + st.cohorts[AGES + a]).sum();
                     if base > 0.0 {
                         let f = (take / base).min(0.5);
@@ -1075,6 +1122,41 @@ pub fn simulate(inp: &Input) -> Output {
             }
         }
 
+        // Diaspora pool update: aging + mortality, returnees leave
+        // (age-weighted 25-44 and 60+), new emigrants join EU pool.
+        for pool in [&mut pool_eu, &mut pool_tr] {
+            let mut next = [0.0f64; AGES];
+            for a in 0..AGES - 1 {
+                let q = mortality_q(a, 1);
+                next[a + 1] += pool[a] * (1.0 - q);
+            }
+            next[AGES - 1] += pool[AGES - 1] * (1.0 - mortality_q(AGES - 1, 1));
+            *pool = next;
+        }
+        {
+            let w: Vec<f64> = (0..AGES).map(|a| {
+                let x = a as f64;
+                pool_eu[a] * (0.6 * (-((x - 34.0) / 11.0).powi(2)).exp()
+                    + 0.25 * (-((x - 8.0) / 6.0).powi(2)).exp()
+                    + 0.3 * (-((x - 64.0) / 7.0).powi(2)).exp())
+            }).collect();
+            let wsum: f64 = w.iter().sum();
+            if wsum > 0.0 {
+                for a in 0..AGES {
+                    pool_eu[a] = (pool_eu[a] - returnees * w[a] / wsum).max(0.0);
+                }
+            }
+            let ew: Vec<f64> = (0..AGES).map(|a| {
+                if (15..=49).contains(&a) {
+                    (-(((a as f64) - 29.0) / 9.0).powi(2)).exp()
+                } else { 0.0 }
+            }).collect();
+            let ewsum: f64 = ew.iter().sum();
+            for a in 0..AGES { pool_eu[a] += gross_emi * ew[a] / ewsum; }
+        }
+        diaspora.push([pool_eu.iter().sum(), pool_tr.iter().sum(),
+                       returnees, capacity, net, requested]);
+
         record(&mut settlements, yi, births_tot, deaths_tot, net, &mut rows, &mut pyramid, &mut history);
         let expected = pop_before + births_tot - deaths_tot + net;
         // Extinction snap removes <1 person per newly empty settlement;
@@ -1082,7 +1164,7 @@ pub fn simulate(inp: &Input) -> Output {
         conservation_error = conservation_error.max((rows.last().unwrap().pop - expected).abs());
     }
 
-    Output { rows, pyramid, history, settlements, conservation_error }
+    Output { rows, pyramid, history, settlements, conservation_error, diaspora }
 }
 
 // -------------------------------------------------------------- ensemble
@@ -1428,6 +1510,9 @@ pub fn validate() -> Vec<Anchor> {
         Anchor { name: "Physicians aged 55+ share", model: 100.0 * workforce[0].doctors_55, observed: 54.5, tol: 0.6, unit: "%" },
         Anchor { name: "Teachers aged 55+ share", model: 100.0 * workforce[0].teachers_55, observed: 33.3, tol: 1.5, unit: "%" },
         Anchor { name: "Pupils per teacher 2025", model: workforce[0].pupils_per_teacher, observed: 10.3, tol: 1.2, unit: "" },
+        // Diaspora anchors (UN DESA International Migrant Stock 2024).
+        Anchor { name: "Diaspora stock abroad 2024 (UN DESA)", model: base.diaspora[0][0] + base.diaspora[0][1], observed: 1_252_234.0, tol: 1.0, unit: "" },
+        Anchor { name: "Diaspora in Türkiye 2024 (UN DESA)", model: base.diaspora[0][1], observed: 348_052.0, tol: 1.0, unit: "" },
     ]
 }
 
@@ -1447,6 +1532,7 @@ pub fn flatten(out: &Output) -> Vec<f64> {
     header[4] = out.conservation_error;
     header[6] = 12.0; // fiscal stride, block appended after settlements
     header[7] = 12.0; // workforce stride, block appended after fiscal
+    header[8] = 6.0; // diaspora stride, block appended after workforce
     v.extend_from_slice(&header);
     for r in &out.rows {
         v.extend_from_slice(&[
@@ -1617,6 +1703,7 @@ pub fn flatten_fiscal(out: &Output, inp: &Input) -> Vec<f64> {
             w.pupils_per_teacher, w.nurses_per_doctor, w.entrants,
         ]);
     }
+    for d in &out.diaspora { v.extend_from_slice(d); }
     v
 }
 

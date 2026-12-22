@@ -31,6 +31,7 @@ pub extern "C" fn bg_sim(
     optout: f64,
     training: f64,
     wf_emigration: f64,
+    diaspora_cap: f64,
 ) -> *const f64 {
     let input = Input {
         tfr,
@@ -53,6 +54,7 @@ pub extern "C" fn bg_sim(
         optout,
         training,
         wf_emigration,
+        diaspora_cap: diaspora_cap > 0.5,
         seed: if seed > 0.0 { seed as u64 } else { Input::default().seed },
     };
     let flat = flatten_fiscal(&simulate(&input), &input);

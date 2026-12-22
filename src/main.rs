@@ -173,6 +173,23 @@ fn main() {
             println!("aged 55+ in 2050: doctors {:.0}%, nurses {:.0}%, teachers {:.0}%",
                 100.0 * w50.doctors_55, 100.0 * w50.nurses_55, 100.0 * w50.teachers_55);
         }
+        "diaspora" => {
+            // bg-depop diaspora [scenario] [cap]
+            let name = args.get(1).map(|s| s.as_str()).unwrap_or("baseline");
+            let mut inp = Input::preset(name).unwrap_or_default();
+            if args.get(2).map(|s| s.as_str()) == Some("cap") { inp.diaspora_cap = true; }
+            let out = simulate(&inp);
+            println!("Diaspora '{name}'{} — UN DESA 2024 stock 1,252,234 (Türkiye 348,052)",
+                if inp.diaspora_cap { " with return cap ON" } else { " (cap off, shadow pool)" });
+            println!("{:>6} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10}",
+                "year", "pool EU+", "pool TR", "returnees", "capacity", "net eff", "pop");
+            for y in [2025, 2030, 2040, 2050, 2075, 2100] {
+                let d = &out.diaspora[(y - START_YEAR) as usize];
+                println!("{:>6} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10}",
+                    y, fmt(d[0]), fmt(d[1]), fmt(d[2]), fmt(d[3]), fmt(d[4]),
+                    fmt(out.rows[(y - START_YEAR) as usize].pop));
+            }
+        }
         "csv" => {
             let name = args.get(1).map(|s| s.as_str()).unwrap_or("baseline");
             let inp = Input::preset(name).unwrap_or_default();

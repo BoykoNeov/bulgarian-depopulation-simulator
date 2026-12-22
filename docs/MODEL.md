@@ -245,3 +245,17 @@ dip -13% by 2030 then move to surplus as population falls; teachers
 dip then surplus as pupil cohorts shrink. Levers: training intake,
 workforce emigration/attrition. Retention rates (doctors 0.55,
 nurses 0.80) and teacher entrants (2,200/yr) are stated assumptions.
+
+## Diaspora & return pool (v0.11.0)
+
+Bulgarians abroad are two age-structured pools (UN DESA 2024 stock
+1,252,234): Türkiye 348,052, mostly the 1989 expulsion, older with
+return capacity 0.2%/yr; EU/rest 904,182 with capacity 3.5%/yr.
+Gross flows decompose the net lever around 13k/yr emigration churn
+(NSI 2024); returnees are half of gross immigration. The cap is a
+toggle, default off: off leaves the validated net-lever behaviour
+exact and tracks the pool in shadow; on draws returnees from the
+finite pool and cuts effective net when capacity binds. The Return
+& remote preset (+22k/yr) sustains to the 2060s capped, then net
+falls to +13.6k by 2100 and population to 5.36M vs 5.68M uncapped —
+return migration is a stock, not a tap.

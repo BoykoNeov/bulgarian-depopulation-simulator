@@ -224,3 +224,23 @@ fn workforce_anchors_and_nurse_collapse() {
     let wf3 = bulgaria_depop::workforce_series(&out, &inp);
     assert!(wf3[25].nurses > w50.nurses * 1.5);
 }
+
+#[test]
+fn diaspora_cap_binds_return_scenario() {
+    let uncapped = bulgaria_depop::simulate(
+        &bulgaria_depop::Input::preset("return").unwrap());
+    let mut inp = bulgaria_depop::Input::preset("return").unwrap();
+    inp.diaspora_cap = true;
+    let capped = bulgaria_depop::simulate(&inp);
+    // Stock anchor and pool depletion.
+    assert!((capped.diaspora[0][0] + capped.diaspora[0][1] - 1_252_234.0).abs() < 1.0);
+    assert!(capped.diaspora[75][0] < capped.diaspora[0][0]);
+    assert!(capped.diaspora[75][1] < 50_000.0); // Türkiye pool ages out
+    // Cap binds late: effective net in 2100 below requested +22k,
+    // and capped 2100 population below uncapped.
+    assert!(capped.diaspora[75][4] < 22_000.0);
+    assert!(capped.rows[75].pop < uncapped.rows[75].pop);
+    // Cap off leaves baseline untouched.
+    let base = bulgaria_depop::simulate(&bulgaria_depop::Input::default());
+    assert!((base.rows[25].pop - 5_100_159.0).abs() < 2.0);
+}

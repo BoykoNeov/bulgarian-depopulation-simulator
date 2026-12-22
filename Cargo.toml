@@ -1,6 +1,6 @@
 [package]
 name = "bulgaria-depop"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2021"
 description = "Bulgarian depopulation simulator: cohort-component core, village extinction, school/hospital feedback. One Rust core for desktop and browser (WASM)."
 license = "MIT"

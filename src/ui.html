@@ -92,6 +92,9 @@
     <h2>1 · Scenario presets</h2>
     <div class="presets" id="presets"></div>
     <div id="controls"></div>
+    <label class="hint" style="display:block;margin-top:10px"
+      title="Return migration is drawn from the real diaspora pool (UN DESA 2024: 1.25M abroad) and capped by its size; off = net lever uncapped, pool tracked in shadow">
+      <input type="checkbox" id="diasporaCap"> Cap return migration by diaspora pool</label>
     <div class="grouphead">6 · Experiments</div>
     <button class="ghost" id="feedbackBtn"
       title="Runs the same scenario with closure-feedback strength 0 and compares empty settlements">Compare: feedback switched off</button>
@@ -206,6 +209,22 @@
       </div>
     </div>
 
+    <div class="panel" id="panelDiaspora">
+      <h2 title="Bulgarians born in Bulgaria living abroad (UN DESA 2024), split Türkiye vs rest; returnees drawn from the pool">Diaspora &amp; return pool</h2>
+      <canvas id="chartDiaspora" height="240"></canvas>
+      <div class="legend">
+        <span><span class="dot" style="background:#5fc4b5"></span>Pool: EU + rest of world</span>
+        <span><span class="dot" style="background:#e8a13c"></span>Pool: Türkiye</span>
+        <span><span class="dot" style="background:#e06c5a"></span>Return capacity/yr</span>
+      </div>
+      <div class="hint" id="diasporaInfo" style="margin-top:8px"></div>
+      <div class="hint" style="margin-top:6px">UN DESA 2024: 1,252,234 born in Bulgaria live abroad —
+      Türkiye 348,052 (mostly the 1989 expulsion, older, rarely returns), Germany 338,439, Spain 103,587,
+      Greece 78,992. NSI 2024 flows: 13,002 emigrants, 18,205 Bulgarian returnees. With the cap on
+      (section 3 toggle), returnees are drawn from this finite pool at most 3.5%/yr — a +22k/yr
+      return scenario cannot run forever.</div>
+    </div>
+
     <div class="sectionhead">3 · Places &amp; age structure</div>
     <div class="grid2">
       <div class="panel" id="panelMap">
@@ -317,7 +336,7 @@ const CONTROLS = [
   ["fundreturn","UPF real investment return",0,6,0.25,v=>v.toFixed(2)+"%/yr",3,"Real return on UPF assets; multifund reform aims higher"],
   ["optout","Opt out of pillar 2 to NOI",0,100,5,v=>v+"%",3,"Share of members transferring balances back to the pay-as-you-go pillar"],
 ];
-const FISCAL_DEFAULTS = {retire:0, contrib:19.8, indexation:50, wage:2.0, employment:100, pillar2:5, fundreturn:2.5, optout:0, training:100, wfemig:100};
+const FISCAL_DEFAULTS = {retire:0, contrib:19.8, indexation:50, wage:2.0, employment:100, pillar2:5, fundreturn:2.5, optout:0, training:100, wfemig:100, diaspora:0};
 let params = {...PRESETS["Baseline"], ...FISCAL_DEFAULTS};
 let data = null, baselineRows = null, wasm = null, playing = null;
 
@@ -419,7 +438,7 @@ function args(p, seed, stochastic){
   return [p.tfr, p.mort/100, p.net*1000, p.internal, p.jobs/100, p.remote/100,
           p.school/100, p.health/100, p.feedback/100, seed||0, stochastic?1:0,
           p.retire, p.contrib/100, p.indexation/100, p.wage/100, p.employment/100,
-          p.pillar2/100, p.fundreturn/100, p.optout/100, p.training/100, p.wfemig/100];
+          p.pillar2/100, p.fundreturn/100, p.optout/100, p.training/100, p.wfemig/100, p.diaspora];
 }
 async function runSim(p, seed, stochastic){
   if (wasm) {
@@ -433,7 +452,7 @@ async function runSim(p, seed, stochastic){
     seed:seed||0, stochastic:stochastic?1:0, retire:p.retire, contrib:p.contrib/100,
     indexation:p.indexation/100, wage:p.wage/100, employment:p.employment/100,
     pillar2:p.pillar2/100, fundreturn:p.fundreturn/100, optout:p.optout/100,
-    training:p.training/100, wfemig:p.wfemig/100});
+    training:p.training/100, wfemig:p.wfemig/100, diaspora:p.diaspora});
   const r = await fetch("/api/sim?" + q);
   return Float64Array.from(await r.json());
 }
@@ -465,7 +484,14 @@ function parse(flat){
       teachers55:g(8), pupilsPerTeacher:g(9), nursesPerDoctor:g(10),
       entrants:g(11)});
   }
-  return {flat, rows, pyrOff, setOff, fiscal, workforce};
+  const diaOff = wfOff + YEARS*12;
+  const diaspora = [];
+  for (let i=0;i<YEARS;i++){
+    const o = diaOff + i*6, g = k => flat[o+k];
+    diaspora.push({eu:g(0), tr:g(1), returnees:g(2), capacity:g(3),
+      netEff:g(4), netReq:g(5)});
+  }
+  return {flat, rows, pyrOff, setOff, fiscal, workforce, diaspora};
 }
 let timer = null;
 function schedule(){
@@ -735,6 +761,18 @@ function render(){
     `pupils per teacher <b>${w.pupilsPerTeacher.toFixed(1)}</b>. `+
     `Aged 55+: doctors ${Math.round(100*w.doctors55)}%, nurses ${Math.round(100*w.nurses55)}%, `+
     `teachers ${Math.round(100*w.teachers55)}%.`;
+  const D=data.diaspora, d=D[yi];
+  lineChart($("chartDiaspora"), [
+    {values:D.map(x=>x.eu),color:"#5fc4b5",width:2.4},
+    {values:D.map(x=>x.tr),color:"#e8a13c",width:2.2},
+    {values:D.map(x=>x.capacity),color:"#e06c5a",width:2},
+  ], v=>fmt(v));
+  $("diasporaInfo").innerHTML =
+    `In <b>${year}</b>: <b>${fmt(d.eu+d.tr)}</b> Bulgarians abroad `+
+    `(${fmt(d.eu)} EU/rest, ${fmt(d.tr)} Türkiye), returnees <b>${fmt(d.returnees)}/yr</b> `+
+    `of capacity ${fmt(d.capacity)}/yr, effective net migration <b>${fmt(d.netEff)}/yr</b>`+
+    (params.diaspora && Math.abs(d.netEff-d.netReq)>1
+      ? ` — <b>cap binding</b>: requested ${fmt(d.netReq)}/yr exceeds what the pool can supply.` : `.`);
   drawMap(yi); drawPyramid(yi); classRows(yi); insights();
 }
 $("year").addEventListener("input", ()=>{ render(); if (selectedPlace>=0) showPlace(selectedPlace); });
@@ -920,6 +958,7 @@ $("placeSearch").addEventListener("input", e=>{
 const SCEN_KEYS = CONTROLS.map(c=>c[0]);
 function scenarioCode(){
   const parts = SCEN_KEYS.map(k=>k+"="+(+params[k].toFixed(4)));
+  parts.push("diaspora="+(params.diaspora?1:0));
   parts.push("year="+$("year").value);
   return "v1:"+parts.join(",");
 }
@@ -932,6 +971,7 @@ function applyScenarioCode(code){
     const num = parseFloat(v);
     if (!isFinite(num)) continue;
     if (k==="year") { $("year").value = Math.min(2100, Math.max(2025, Math.round(num))); applied=true; }
+    else if (k==="diaspora") { params.diaspora = num>0.5?1:0; $("diasporaCap").checked = !!params.diaspora; applied=true; }
     else if (ranges[k]) { params[k] = Math.min(ranges[k][1], Math.max(ranges[k][0], num)); applied=true; }
   }
   if (applied) {
@@ -981,6 +1021,10 @@ $("scenDelete").onclick = () => {
   delete all[name];
   try { localStorage.setItem(LS_KEY, JSON.stringify(all)); } catch(e){}
   refreshScenList();
+$("diasporaCap").addEventListener("change", e => {
+  params.diaspora = e.target.checked ? 1 : 0;
+  schedule();
+});
   $("scenOut").textContent = `Deleted “${name}”.`;
 };
 $("shareBtn").onclick = async () => {
@@ -1044,6 +1088,16 @@ ${fisc}
 |---|---|---|---|---|---|---|---|---|
 ${[2025,2050,2100].map(y=>{const w=data.workforce[y-START];
   return `| ${y} | ${fmt(w.doctors)} | ${Math.round(100*w.doctorGap)}% | ${fmt(w.nurses)} | ${Math.round(100*w.nurseGap)}% | ${fmt(w.teachers)} | ${Math.round(100*w.teacherGap)}% | ${w.nursesPerDoctor.toFixed(2)} | ${w.pupilsPerTeacher.toFixed(1)} |`;}).join("\n")}
+
+## Diaspora & return pool
+
+| Year | Pool EU/rest | Pool Türkiye | Returnees/yr | Capacity/yr | Effective net |
+|---|---|---|---|---|---|
+${[2025,2050,2100].map(y=>{const d=data.diaspora[y-START];
+  return `| ${y} | ${fmt(d.eu)} | ${fmt(d.tr)} | ${fmt(d.returnees)} | ${fmt(d.capacity)} | ${fmt(d.netEff)} |`;}).join("\n")}
+
+Cap ${params.diaspora ? "ON: return migration limited by pool size" : "off: net lever uncapped, pool tracked in shadow"}.
+Stock anchor UN DESA 2024: 1,252,234 born in Bulgaria abroad.
 
 ## Caveats
 
