@@ -165,3 +165,16 @@
   342 empty 2100, pension 12.2% GDP 2050, targeting 18/155/89/3,
   ensemble 546); pre-tour state restored on exit. UI-only change:
   model, anchors and numbers unchanged.
+
+- **D18. Scenario save/load + share link + report (v0.9.0, 2026-12-22).**
+  Boyko chose it. One versioned scenario code format v1
+  (`v1:tfr=1.72,mort=0.8,net=-2,...,year=2050`, UI slider units) shared
+  by browser share links (URL hash, applied on load), named saves in
+  localStorage, the desktop GUI (same ui.html) and the CLI
+  (`bg-depop scenario '<code>'`, `parse_scenario_code` in lib, clamped
+  to slider ranges, unknown keys ignored). Copy share link copies the
+  full URL only on the public Pages page / localhost / file; inside the
+  hosted space shell it copies the `#v1:...` code and says so, since the
+  shell address is internal. Report button downloads a Markdown report:
+  levers, headline 2025/2050/2075/2100 vs baseline, fiscal summary,
+  caveats, restore code. UI/CLI only; model and anchors unchanged.

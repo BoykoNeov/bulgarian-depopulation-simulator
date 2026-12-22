@@ -1,4 +1,4 @@
-use bulgaria_depop::{ensemble, fiscal_series, simulate, targeting, validate, Input, DISTRICTS, END_YEAR, START_YEAR, YEARS};
+use bulgaria_depop::{ensemble, fiscal_series, parse_scenario_code, simulate, targeting, validate, Input, DISTRICTS, END_YEAR, START_YEAR, YEARS};
 
 fn fmt(n: f64) -> String {
     let s = format!("{}", n.round() as i64);
@@ -136,6 +136,22 @@ fn main() {
                 println!("  {:<22} {:<18} pop2025 {:>8}  empty2100 {}/{} settlements",
                     r.municipality, DISTRICTS[r.district].0, fmt(r.pop2025),
                     r.empty2100_l2, r.settlements);
+            }
+        }
+        "scenario" => {
+            // bg-depop scenario <v1:...> — same code as browser share links
+            let code = args.get(1).map(|s| s.as_str()).unwrap_or("");
+            let Some(inp) = parse_scenario_code(code) else {
+                eprintln!("usage: bg-depop scenario 'v1:tfr=1.72,net=-2,...' (copy from the web share link)");
+                return;
+            };
+            let out = simulate(&inp);
+            let at = |y: i32| &out.rows[(y - START_YEAR) as usize];
+            println!("scenario {code}");
+            for y in [2025, 2050, 2075, 2100] {
+                let r = at(y);
+                println!("  {y}: pop {} · empty {:.0} · 1-49 {:.0} · schools {:.0} · 65+ {:.1}%",
+                    fmt(r.pop), r.empty, r.under_50, r.schools, 100.0 * r.share_65);
             }
         }
         "csv" => {

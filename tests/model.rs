@@ -184,3 +184,23 @@ fn district_age_margins_match_nsi() {
     let under15: f64 = settlements.iter().map(|s| s.age_band(0, 14)).sum();
     assert!((under15 - 891_674.0).abs() < 2.0, "under15 {under15}");
 }
+
+#[test]
+fn scenario_code_roundtrip_and_clamps() {
+    use bulgaria_depop::parse_scenario_code;
+    let inp = parse_scenario_code(
+        "v1:tfr=2.05,mort=0.8,net=2,internal=1,jobs=0,remote=0,school=60,health=0,\
+         feedback=100,retire=0,contrib=19.8,indexation=50,wage=2,employment=100,\
+         pillar2=5,fundreturn=2.5,optout=0,year=2050",
+    )
+    .unwrap();
+    let fam = bulgaria_depop::Input::preset("family").unwrap();
+    assert!((inp.tfr - fam.tfr).abs() < 1e-12);
+    assert!((inp.net_migration - fam.net_migration).abs() < 1e-9);
+    assert!((inp.school_protection - fam.school_protection).abs() < 1e-12);
+    // Out-of-range clamps to slider bounds; unknown keys ignored.
+    let clamped = parse_scenario_code("v1:tfr=9,net=-999,bogus=3").unwrap();
+    assert_eq!(clamped.tfr, 2.4);
+    assert_eq!(clamped.net_migration, -30_000.0);
+    assert!(parse_scenario_code("tfr=1.72").is_none());
+}

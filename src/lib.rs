@@ -123,6 +123,45 @@ impl Default for Input {
     }
 }
 
+/// Scenario code format v1, shared by browser share links, the desktop
+/// GUI and the CLI (`bg-depop scenario <code>`):
+/// `v1:tfr=1.72,mort=0.8,net=-2,internal=1,jobs=0,remote=0,school=0,
+/// health=0,feedback=100,retire=0,contrib=19.8,indexation=50,wage=2,
+/// employment=100,pillar2=5,fundreturn=2.5,optout=0,year=2050`
+/// Values are in UI slider units; unknown keys are ignored, known keys
+/// are clamped to the slider ranges, missing keys keep baseline values.
+/// Returns None only when the `v1:` prefix is absent.
+pub fn parse_scenario_code(code: &str) -> Option<Input> {
+    let body = code.trim().strip_prefix("v1:")?;
+    let mut inp = Input::default();
+    for pair in body.split(',') {
+        let Some((k, v)) = pair.split_once('=') else { continue };
+        let Ok(v) = v.trim().parse::<f64>() else { continue };
+        if !v.is_finite() { continue; }
+        match k.trim() {
+            "tfr" => inp.tfr = v.clamp(1.2, 2.4),
+            "mort" => inp.mort_improvement = v.clamp(0.0, 2.0) / 100.0,
+            "net" => inp.net_migration = v.clamp(-30.0, 40.0) * 1000.0,
+            "internal" => inp.internal_scale = v.clamp(0.4, 1.6),
+            "jobs" => inp.regional_jobs = v.clamp(0.0, 100.0) / 100.0,
+            "remote" => inp.remote_work = v.clamp(0.0, 100.0) / 100.0,
+            "school" => inp.school_protection = v.clamp(-50.0, 100.0) / 100.0,
+            "health" => inp.health_protection = v.clamp(-50.0, 100.0) / 100.0,
+            "feedback" => inp.feedback = v.clamp(0.0, 200.0) / 100.0,
+            "retire" => inp.retire_shift = v.clamp(-2.0, 5.0),
+            "contrib" => inp.contrib_rate = v.clamp(10.0, 35.0) / 100.0,
+            "indexation" => inp.indexation = v.clamp(0.0, 120.0) / 100.0,
+            "wage" => inp.wage_growth = v.clamp(0.0, 4.0) / 100.0,
+            "employment" => inp.employment = v.clamp(80.0, 120.0) / 100.0,
+            "pillar2" => inp.pillar2_rate = v.clamp(0.0, 10.0) / 100.0,
+            "fundreturn" => inp.fund_return = v.clamp(0.0, 6.0) / 100.0,
+            "optout" => inp.optout = v.clamp(0.0, 100.0) / 100.0,
+            _ => {}
+        }
+    }
+    Some(inp)
+}
+
 impl Input {
     pub fn preset(name: &str) -> Option<Input> {
         let b = Input::default();

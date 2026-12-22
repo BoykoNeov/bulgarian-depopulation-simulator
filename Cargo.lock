@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "bulgaria-depop"
-version = "0.8.0"
+version = "0.9.0"

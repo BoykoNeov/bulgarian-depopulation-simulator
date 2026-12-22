@@ -101,6 +101,23 @@
     <div class="hint" style="margin-top:6px">Settlements under 200 people become whole people with random
     births, deaths and moves; each run is a different possible future. Extinction becomes a probability.</div>
     <div id="ensembleOut" class="hint" style="margin-top:8px"></div>
+    <div class="grouphead">7 · Scenario &amp; report</div>
+    <div style="display:flex;gap:6px;margin-top:8px">
+      <input id="scenName" type="text" placeholder="Scenario name"
+        style="flex:1;min-width:0;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:7px 12px;font-size:13px">
+      <button class="ghost" id="scenSave" style="margin-top:0"
+        title="Save current levers under this name in this browser">Save</button>
+    </div>
+    <div style="display:flex;gap:6px;margin-top:8px">
+      <select id="scenList" style="flex:1;min-width:0;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:7px 12px;font-size:13px"></select>
+      <button class="ghost" id="scenLoad" style="margin-top:0" title="Load the selected saved scenario">Load</button>
+      <button class="ghost" id="scenDelete" style="margin-top:0" title="Delete the selected saved scenario">✕</button>
+    </div>
+    <button class="ghost" id="shareBtn"
+      title="Copy a link that restores exactly these levers and year">Copy share link</button>
+    <button class="ghost" id="reportBtn"
+      title="Download a Markdown report: levers, headline outcomes vs baseline, fiscal summary, caveats, restore code">Download report (.md)</button>
+    <div id="scenOut" class="hint" style="margin-top:8px"></div>
     <div id="status"></div>
   </aside>
 
@@ -281,6 +298,14 @@ const fmt = n => Math.round(n).toLocaleString("en-US");
 const fmtM = n => (n/1e6).toFixed(2)+"M";
 
 // ---- controls
+const PRESET_HELP = {
+  "Baseline":"TFR 1.72, mortality +0.8%/yr, net −2k/yr — 2025's +35k treated as exceptional",
+  "Emigration":"TFR 1.50, net −18k/yr, faster village→city migration",
+  "Family policy":"TFR 2.05, net +2k/yr, schools protected",
+  "Return & remote":"TFR 1.80, net +22k/yr, regional jobs 70%, remote work 80%",
+  "Managed shrinkage":"TFR 1.75, net +5k/yr, jobs 50%, remote 40%, services strongly protected",
+  "Austerity":"TFR 1.55, net −8k/yr, closure thresholds raised, feedback 130%",
+};
 const presetsEl = $("presets");
 for (const name of Object.keys(PRESETS)) {
   const b = document.createElement("button");
@@ -294,14 +319,6 @@ for (const name of Object.keys(PRESETS)) {
   };
   presetsEl.appendChild(b);
 }
-const PRESET_HELP = {
-  "Baseline":"TFR 1.72, mortality +0.8%/yr, net −2k/yr — 2025's +35k treated as exceptional",
-  "Emigration":"TFR 1.50, net −18k/yr, faster village→city migration",
-  "Family policy":"TFR 2.05, net +2k/yr, schools protected",
-  "Return & remote":"TFR 1.80, net +22k/yr, regional jobs 70%, remote work 80%",
-  "Managed shrinkage":"TFR 1.75, net +5k/yr, jobs 50%, remote 40%, services strongly protected",
-  "Austerity":"TFR 1.55, net −8k/yr, closure thresholds raised, feedback 130%",
-};
 const REFORMS = {
   "Status quo": {retire:0, contrib:19.8, indexation:50, pillar2:5, fundreturn:2.5, optout:0},
   "Multifund returns": {fundreturn:4.5},
@@ -841,6 +858,149 @@ $("placeSearch").addEventListener("input", e=>{
   });
 });
 
+// ---- scenario save/load + share link + report (format v1, shared with
+// the CLI: bg-depop scenario '<code>')
+const SCEN_KEYS = CONTROLS.map(c=>c[0]);
+function scenarioCode(){
+  const parts = SCEN_KEYS.map(k=>k+"="+(+params[k].toFixed(4)));
+  parts.push("year="+$("year").value);
+  return "v1:"+parts.join(",");
+}
+function applyScenarioCode(code){
+  if (!code || !code.startsWith("v1:")) return false;
+  const ranges = {}; for (const [k,,min,max] of CONTROLS) ranges[k]=[min,max];
+  let applied = false;
+  for (const pair of code.slice(3).split(",")) {
+    const [k,v] = pair.split("=");
+    const num = parseFloat(v);
+    if (!isFinite(num)) continue;
+    if (k==="year") { $("year").value = Math.min(2100, Math.max(2025, Math.round(num))); applied=true; }
+    else if (ranges[k]) { params[k] = Math.min(ranges[k][1], Math.max(ranges[k][0], num)); applied=true; }
+  }
+  if (applied) {
+    document.querySelectorAll("#presets button").forEach(x=>x.classList.remove("active"));
+    syncControls(); schedule(); render();
+  }
+  return applied;
+}
+const LS_KEY = "bg-depop-scenarios-v1";
+function savedScenarios(){
+  try { return JSON.parse(localStorage.getItem(LS_KEY)) || {}; } catch(e){ return {}; }
+}
+function refreshScenList(selectName){
+  const all = savedScenarios();
+  const sel = $("scenList");
+  sel.innerHTML = "";
+  const names = Object.keys(all).sort();
+  if (!names.length) {
+    const o=document.createElement("option"); o.textContent="(no saved scenarios)"; o.value="";
+    sel.appendChild(o); return;
+  }
+  for (const n of names) {
+    const o=document.createElement("option"); o.textContent=n; o.value=n;
+    if (n===selectName) o.selected=true;
+    sel.appendChild(o);
+  }
+}
+$("scenSave").onclick = () => {
+  const name = $("scenName").value.trim();
+  if (!name) { $("scenOut").textContent = "Give the scenario a name first."; return; }
+  const all = savedScenarios();
+  all[name] = scenarioCode();
+  try { localStorage.setItem(LS_KEY, JSON.stringify(all)); }
+  catch(e){ $("scenOut").textContent = "Saving failed in this browser context — use Copy share link instead."; return; }
+  refreshScenList(name);
+  $("scenOut").textContent = `Saved “${name}” in this browser.`;
+};
+$("scenLoad").onclick = () => {
+  const name = $("scenList").value;
+  const code = savedScenarios()[name];
+  if (code && applyScenarioCode(code)) $("scenOut").textContent = `Loaded “${name}”.`;
+};
+$("scenDelete").onclick = () => {
+  const name = $("scenList").value;
+  const all = savedScenarios();
+  if (!(name in all)) return;
+  delete all[name];
+  try { localStorage.setItem(LS_KEY, JSON.stringify(all)); } catch(e){}
+  refreshScenList();
+  $("scenOut").textContent = `Deleted “${name}”.`;
+};
+$("shareBtn").onclick = async () => {
+  const code = scenarioCode();
+  const host = location.hostname;
+  const publicPage = host.endsWith("github.io") || host==="localhost" ||
+                     host==="127.0.0.1" || location.protocol==="file:";
+  const text = publicPage ? location.href.split("#")[0] + "#" + code : "#" + code;
+  try {
+    await navigator.clipboard.writeText(text);
+    $("scenOut").textContent = publicPage
+      ? "Share link copied — it restores exactly these levers and year."
+      : "Scenario code copied (this hosted shell's address is internal; append the code to the public Pages link, or paste it after # there).";
+  } catch(e) {
+    $("scenOut").textContent = "Copy failed — scenario code: " + code;
+  }
+};
+$("reportBtn").onclick = () => {
+  if (!data) return;
+  const at = y => data.rows[y-START], base = y => baselineRows[y-START];
+  const f = y => data.fiscal[y-START];
+  const leverRows = CONTROLS.map(([k,label,,,,fmtv]) =>
+    `| ${label} | ${fmtv(params[k])} |`).join("\n");
+  const head = [2025,2050,2075,2100].map(y => {
+    const r=at(y), b=base(y);
+    return `| ${y} | ${fmt(r.pop)} | ${fmt(b.pop)} | ${Math.round(r.empty)} | ${Math.round(b.empty)} | ${Math.round(r.under50)} | ${Math.round(r.schools)} | ${(100*r.share65).toFixed(1)}% |`;
+  }).join("\n");
+  const fisc = [2025,2050,2100].map(y => {
+    const x=f(y);
+    return `| ${y} | ${fmt(x.pensioners)} | ${fmt(x.contributors)} | ${x.ratio.toFixed(2)} | ${(100*x.spend).toFixed(1)}% | ${(100*x.deficit).toFixed(1)}% | ${(100*x.total).toFixed(0)}% | ${(100*x.assets).toFixed(0)}% |`;
+  }).join("\n");
+  const md = `# Bulgarian depopulation simulator — scenario report
+
+Generated ${new Date().toISOString().slice(0,10)} · model v0.9.0 · cohort-component
+projection 2025–2100 over the real 5,256 settlements (NSI 31.12.2025).
+
+Restore this exact scenario: append \`#${scenarioCode()}\` to the simulator
+link, or run \`bg-depop scenario '${scenarioCode()}'\` in the offline build.
+
+## Levers
+
+| Lever | Value |
+|---|---|
+${leverRows}
+
+## Headline outcomes (vs baseline)
+
+| Year | Population | Baseline | Empty settlements | Baseline | 1–49 residents | Schools (est.) | Aged 65+ |
+|---|---|---|---|---|---|---|---|
+${head}
+
+## Pensions & fiscal
+
+| Year | Pensioners | Insured | Support ratio | Spending %GDP | Deficit %GDP | Total replacement | UPF assets %GDP |
+|---|---|---|---|---|---|---|---|
+${fisc}
+
+## Caveats
+
+Settlement names, populations and districts are real (NSI National Register,
+31.12.2025); age structure is calibrated to NSI district × urban/rural × sex ×
+age-group margins, distribution within districts is modelled — a named
+village's trajectory is a scenario, not a forecast. Closure thresholds and
+feedback elasticities are explicit assumptions exposed as levers, not estimated
+causal effects. Births/deaths start within ~1% of 2025 anchors; validation
+22/22 anchors (\`bg-depop validate\`).
+`;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([md], {type:"text/markdown"}));
+  a.download = "bulgaria-depop-scenario-report.md";
+  a.click();
+  URL.revokeObjectURL(a.href);
+  $("scenOut").textContent = "Report downloaded.";
+};
+refreshScenList();
+
+
 // ---- guided tour: applies presets/years, highlights panels, restores
 // the pre-tour state on exit. Numbers quoted are v0.7.0 baseline values.
 const TOUR = [
@@ -928,6 +1088,7 @@ $("tourBtn").onclick = () => {
   baselineRows = parse(await runSim(PRESETS["Baseline"])).rows;
   data = parse(await runSim(params));
   $("status").textContent = `Rust core · ${wasm ? "WASM" : "desktop"}`;
+  if (location.hash.length > 1) applyScenarioCode(decodeURIComponent(location.hash.slice(1)));
   render();
 })();
 </script>
