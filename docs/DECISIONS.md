@@ -152,3 +152,16 @@
   (insured 1.98M — real working-age cohorts are smaller than modelled).
   Feedback loop still empties ~344 extra settlements by 2100 at
   near-identical national population.
+
+- **D17. Interface regroup + guided tour (v0.8.0, 2026-12-22).** Boyko
+  chose it (item 4). Sidebar controls grouped into numbered sections
+  (1 presets, 2 demography, 3 places & services, 4 pensions & fiscal
+  incl. reform bundles, 5 second pillar, 6 experiments); main panels
+  under section heads (trajectory / pensions / places / targeting /
+  breakdown); hover help on every control, preset, reform bundle and
+  panel heading. Guided tour: 11 steps applying presets/years and
+  highlighting panels, quoting v0.7.0 measured values (baseline 5.10M
+  2050, empty 275/1,123, feedback-off 779, family 5.39M, return
+  342 empty 2100, pension 12.2% GDP 2050, targeting 18/155/89/3,
+  ensemble 546); pre-tour state restored on exit. UI-only change:
+  model, anchors and numbers unchanged.

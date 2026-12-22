@@ -55,6 +55,24 @@
   button.ghost{background:var(--panel2);color:var(--ink);border:1px solid var(--line);
     border-radius:999px;padding:7px 14px;cursor:pointer;font-size:13px;margin-top:8px}
   footer{padding:0 22px 26px;color:var(--muted);font-size:12.5px;line-height:1.55;max-width:1100px}
+  .grouphead{margin:18px 0 2px;font-size:12px;text-transform:uppercase;letter-spacing:.09em;
+    color:var(--teal);border-top:1px solid var(--line);padding-top:12px}
+  .grouphead:first-child{border-top:0;padding-top:0;margin-top:6px}
+  .sectionhead{font-size:13px;text-transform:uppercase;letter-spacing:.1em;color:var(--teal);
+    margin:4px 0 -6px}
+  .tourbtn{background:var(--accent);border:0;border-radius:999px;padding:7px 16px;
+    font-weight:700;cursor:pointer;color:#1c1508;margin-top:10px}
+  .tourcard{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:50;
+    width:min(560px,calc(100vw - 24px));background:var(--panel2);border:1px solid var(--accent);
+    border-radius:14px;padding:16px 18px;box-shadow:0 12px 40px rgba(0,0,0,.55)}
+  .tourcard h3{margin:0 0 6px;font-size:16px;color:var(--accent)}
+  .tourcard p{margin:0;line-height:1.55;font-size:14px}
+  .tournav{display:flex;gap:8px;align-items:center;margin-top:12px}
+  .tournav .sp{flex:1;color:var(--muted);font-size:12px}
+  .tournav button{background:var(--panel);color:var(--ink);border:1px solid var(--line);
+    border-radius:999px;padding:6px 14px;cursor:pointer;font-size:13px}
+  .tournav button.primary{background:var(--accent);color:#1c1508;font-weight:700;border-color:var(--accent)}
+  .tourhl{outline:2px solid var(--accent);outline-offset:3px}
 </style>
 </head>
 <body>
@@ -66,20 +84,20 @@
   Click any dot on the map, or search for a place. Schools, clinics and hospitals close when their catchment falls below a
   threshold — and closure itself pushes families out. That feedback loop is the model. One Rust core runs here
   (WASM) and in the offline Windows build.</div>
+  <button class="tourbtn" id="tourBtn" title="Eleven steps through the model: baseline, feedback loop, scenarios, pensions, targeting">▶ Guided tour</button>
 </header>
 
 <div class="layout">
   <aside class="panel">
-    <h2>Scenario</h2>
+    <h2>1 · Scenario presets</h2>
     <div class="presets" id="presets"></div>
     <div id="controls"></div>
-    <div class="hint">Fertility ramps from the 2025 anchor (TFR 1.63) to your target by 2040.
-    “Feedback strength” scales every closure elasticity — set it to 0 for the no-feedback counterfactual.</div>
-    <button class="ghost" id="feedbackBtn">Compare: feedback switched off</button>
+    <div class="grouphead">6 · Experiments</div>
+    <button class="ghost" id="feedbackBtn"
+      title="Runs the same scenario with closure-feedback strength 0 and compares empty settlements">Compare: feedback switched off</button>
     <div id="feedbackOut" class="hint" style="margin-top:8px"></div>
-    <h2 style="margin-top:14px">Pension reform bundles</h2>
-    <div class="presets" id="reforms"></div>
-    <button class="ghost" id="ensembleBtn">Stochastic ensemble (24 runs)</button>
+    <button class="ghost" id="ensembleBtn"
+      title="24 stochastic runs: settlements under 200 become whole people; extinction becomes a probability">Stochastic ensemble (24 runs)</button>
     <div class="hint" style="margin-top:6px">Settlements under 200 people become whole people with random
     births, deaths and moves; each run is a different possible future. Extinction becomes a probability.</div>
     <div id="ensembleOut" class="hint" style="margin-top:8px"></div>
@@ -95,9 +113,10 @@
 
     <div class="tiles" id="tiles"></div>
 
+    <div class="sectionhead">1 · Trajectory</div>
     <div class="grid2">
-      <div class="panel">
-        <h2>Population trajectory</h2>
+      <div class="panel" id="panelPop">
+        <h2 title="Total, urban and rural population 2025–2100; dashed = baseline for comparison">Population trajectory</h2>
         <canvas id="chartPop" height="270"></canvas>
         <div class="legend">
           <span><span class="dot" style="background:#e0a458"></span>Total</span>
@@ -106,8 +125,8 @@
           <span><span class="dot" style="background:#8a7c63"></span>Baseline total (dashed)</span>
         </div>
       </div>
-      <div class="panel">
-        <h2>Extinction &amp; services</h2>
+      <div class="panel" id="panelSvc">
+        <h2 title="Empty settlements, settlements with 1–49 people, and estimated school buildings">Extinction &amp; services</h2>
         <canvas id="chartSvc" height="270"></canvas>
         <div class="legend">
           <span><span class="dot" style="background:#e06c5a"></span>Empty settlements</span>
@@ -117,9 +136,10 @@
       </div>
     </div>
 
+    <div class="sectionhead">2 · Pensions &amp; fiscal balance</div>
     <div class="grid2">
-      <div class="panel">
-        <h2>Pensions &amp; fiscal balance</h2>
+      <div class="panel" id="panelFiscal">
+        <h2 title="NOI pension spending and state-transfer deficit as % of GDP, plus insured-per-pensioner support ratio">Pensions &amp; fiscal balance</h2>
         <canvas id="chartFiscal" height="270"></canvas>
         <div class="legend">
           <span><span class="dot" style="background:#e06c5a"></span>Pension spending % GDP</span>
@@ -128,8 +148,8 @@
         </div>
         <div class="hint" id="fiscalInfo" style="margin-top:8px"></div>
       </div>
-      <div class="panel">
-        <h2>Who pays, who receives</h2>
+      <div class="panel" id="panelPillar">
+        <h2 title="Insured persons vs pensioners; second-pillar (UPF) assets and total replacement rate below">Who pays, who receives</h2>
         <canvas id="chartFiscal2" height="270"></canvas>
         <div class="legend">
           <span><span class="dot" style="background:#5fc4b5"></span>Insured persons</span>
@@ -143,9 +163,10 @@
       </div>
     </div>
 
+    <div class="sectionhead">3 · Places &amp; age structure</div>
     <div class="grid2">
-      <div class="panel">
-        <h2>Settlement map <span style="text-transform:none;letter-spacing:0;color:var(--muted)">(real settlements, NSI 31.12.2025 — click a dot)</span></h2>
+      <div class="panel" id="panelMap">
+        <h2 title="Every real settlement at its coordinates, coloured by population in the selected year; click a dot">Settlement map <span style="text-transform:none;letter-spacing:0;color:var(--muted)">(real settlements, NSI 31.12.2025 — click a dot)</span></h2>
         <canvas id="map" height="360" style="cursor:pointer"></canvas>
         <div style="display:flex;gap:8px;margin-top:10px">
           <input id="placeSearch" type="text" placeholder="Search a settlement — e.g. Габрово, Ablanitsa, Лозен…"
@@ -165,8 +186,8 @@
           (needs an ensemble run; green = safe, red = likely empty by the selected year)
         </label>
       </div>
-      <div class="panel">
-        <h2>Age pyramid <span id="pyrYear" style="color:var(--muted)"></span></h2>
+      <div class="panel" id="panelPyramid">
+        <h2 title="Age/sex structure in the selected year; outline is 2025">Age pyramid <span id="pyrYear" style="color:var(--muted)"></span></h2>
         <canvas id="pyramid" height="360"></canvas>
         <div class="legend">
           <span><span class="dot" style="background:#5fc4b5"></span>Men</span>
@@ -176,8 +197,9 @@
       </div>
     </div>
 
-    <div class="panel">
-      <h2>Municipality targeting — which places can still be saved?</h2>
+    <div class="sectionhead">4 · Municipality targeting</div>
+    <div class="panel" id="panelTargeting">
+      <h2 title="Which municipalities respond to intervention, and which empty regardless">Municipality targeting — which places can still be saved?</h2>
       <button class="ghost" id="targetingBtn">Run targeting analysis (3 simulations)</button>
       <div class="hint" style="margin-top:6px">Compares the current scenario against two intervention
       ladders (L1: regional jobs 50%, remote work 40%, school/clinic protection 90%; L2: all 100%),
@@ -187,13 +209,14 @@
       <div id="targetingOut" style="margin-top:10px"></div>
     </div>
 
+    <div class="sectionhead">5 · Breakdown</div>
     <div class="grid2">
-      <div class="panel">
-        <h2>Who is left, by settlement class</h2>
+      <div class="panel" id="panelClass">
+        <h2 title="Population and empty counts by Sofia / large cities / towns / villages">Who is left, by settlement class</h2>
         <table id="classTable"></table>
       </div>
-      <div class="panel">
-        <h2>What happens in this scenario</h2>
+      <div class="panel" id="panelInsights">
+        <h2 title="Headline outcomes of the current scenario vs baseline">What happens in this scenario</h2>
         <ul class="insights" id="insights"></ul>
         <h2 style="margin-top:16px">Regions</h2>
         <table id="regionTable"></table>
@@ -229,24 +252,25 @@ const PRESETS = {
   "Managed shrinkage":{tfr:1.75, mort:0.8, net:5, internal:1.00, jobs:50, remote:40, school:90, health:90, feedback:100},
   "Austerity":     {tfr:1.55, mort:0.8, net:-8,  internal:1.15, jobs:0,  remote:0,  school:-50, health:-50, feedback:130},
 };
+const GROUPS = ["2 · Demography", "3 · Places & services", "4 · Pensions & fiscal", "5 · Second pillar (UPF)"];
 const CONTROLS = [
-  ["tfr","Fertility (TFR by 2040)",1.2,2.4,0.01,v=>v.toFixed(2)],
-  ["mort","Mortality improvement",0,2,0.1,v=>v.toFixed(1)+"%/yr"],
-  ["net","Net migration",-30,40,1,v=>(v>0?"+":"")+v+"k/yr"],
-  ["internal","Village→city migration",0.4,1.6,0.05,v=>v.toFixed(2)+"×"],
-  ["jobs","Regional jobs / investment",0,100,5,v=>v+"%"],
-  ["remote","Remote work / village revival",0,100,5,v=>v+"%"],
-  ["school","Keep schools open",-50,100,5,v=>v+"%"],
-  ["health","Keep clinics/hospitals open",-50,100,5,v=>v+"%"],
-  ["feedback","Closure-feedback strength",0,200,10,v=>v+"%"],
-  ["retire","Retirement age shift",-2,5,0.5,v=>(v>0?"+":"")+v+" yr"],
-  ["contrib","Pension contribution rate",10,35,0.2,v=>v.toFixed(1)+"%"],
-  ["indexation","Pension indexation (share of wage growth)",0,120,5,v=>v+"%"],
-  ["wage","Real wage / productivity growth",0,4,0.1,v=>v.toFixed(1)+"%/yr"],
-  ["employment","Employment rate scale",80,120,1,v=>v+"%"],
-  ["pillar2","Second-pillar (UPF) contribution",0,10,0.5,v=>v.toFixed(1)+"%"],
-  ["fundreturn","UPF real investment return",0,6,0.25,v=>v.toFixed(2)+"%/yr"],
-  ["optout","Opt out of pillar 2 to NOI",0,100,5,v=>v+"%"],
+  ["tfr","Fertility (TFR by 2040)",1.2,2.4,0.01,v=>v.toFixed(2),0,"Children per woman; ramps from the 2025 anchor 1.63 to this target by 2040"],
+  ["mort","Mortality improvement",0,2,0.1,v=>v.toFixed(1)+"%/yr",0,"Annual reduction in death hazards at every age"],
+  ["net","Net migration",-30,40,1,v=>(v>0?"+":"")+v+"k/yr",0,"Net international migration per year, age-profiled 15–49"],
+  ["internal","Village→city migration",0.4,1.6,0.05,v=>v.toFixed(2)+"×",1,"Scales internal out-migration rates (peak ages 18–29)"],
+  ["jobs","Regional jobs / investment",0,100,5,v=>v+"%",1,"Cuts town/village out-migration up to 45% and attracts the migrant pool"],
+  ["remote","Remote work / village revival",0,100,5,v=>v+"%",1,"Cuts village under-45 out-migration; can revive empty settlements near cities"],
+  ["school","Keep schools open",-50,100,5,v=>v+"%",1,"Lowers the school closure threshold (children 7–14); negative closes sooner"],
+  ["health","Keep clinics/hospitals open",-50,100,5,v=>v+"%",1,"Lowers clinic and hospital closure thresholds"],
+  ["feedback","Closure-feedback strength",0,200,10,v=>v+"%",1,"Scales every closure elasticity; 0 = no-feedback counterfactual"],
+  ["retire","Retirement age shift",-2,5,0.5,v=>(v>0?"+":"")+v+" yr",2,"Added to the legislated retirement-age path (65 by 2037)"],
+  ["contrib","Pension contribution rate",10,35,0.2,v=>v.toFixed(1)+"%",2,"Effective NOI revenue rate on the insurable wage bill"],
+  ["indexation","Pension indexation (share of wage growth)",0,120,5,v=>v+"%",2,"Swiss rule = 50%; lower erodes replacement rate over time"],
+  ["wage","Real wage / productivity growth",0,4,0.1,v=>v.toFixed(1)+"%/yr",2,"Drives GDP, contributions and indexation"],
+  ["employment","Employment rate scale",80,120,1,v=>v+"%",2,"Scales insured-person rates at every age"],
+  ["pillar2","Second-pillar (UPF) contribution",0,10,0.5,v=>v.toFixed(1)+"%",3,"Share of insurable income diverted to funded accounts (born after 1959)"],
+  ["fundreturn","UPF real investment return",0,6,0.25,v=>v.toFixed(2)+"%/yr",3,"Real return on UPF assets; multifund reform aims higher"],
+  ["optout","Opt out of pillar 2 to NOI",0,100,5,v=>v+"%",3,"Share of members transferring balances back to the pay-as-you-go pillar"],
 ];
 const FISCAL_DEFAULTS = {retire:0, contrib:19.8, indexation:50, wage:2.0, employment:100, pillar2:5, fundreturn:2.5, optout:0};
 let params = {...PRESETS["Baseline"], ...FISCAL_DEFAULTS};
@@ -261,6 +285,7 @@ const presetsEl = $("presets");
 for (const name of Object.keys(PRESETS)) {
   const b = document.createElement("button");
   b.textContent = name;
+  b.title = PRESET_HELP[name] || "";
   if (name === "Baseline") b.classList.add("active");
   b.onclick = () => {
     params = {...params, ...PRESETS[name]};
@@ -269,6 +294,14 @@ for (const name of Object.keys(PRESETS)) {
   };
   presetsEl.appendChild(b);
 }
+const PRESET_HELP = {
+  "Baseline":"TFR 1.72, mortality +0.8%/yr, net −2k/yr — 2025's +35k treated as exceptional",
+  "Emigration":"TFR 1.50, net −18k/yr, faster village→city migration",
+  "Family policy":"TFR 2.05, net +2k/yr, schools protected",
+  "Return & remote":"TFR 1.80, net +22k/yr, regional jobs 70%, remote work 80%",
+  "Managed shrinkage":"TFR 1.75, net +5k/yr, jobs 50%, remote 40%, services strongly protected",
+  "Austerity":"TFR 1.55, net −8k/yr, closure thresholds raised, feedback 130%",
+};
 const REFORMS = {
   "Status quo": {retire:0, contrib:19.8, indexation:50, pillar2:5, fundreturn:2.5, optout:0},
   "Multifund returns": {fundreturn:4.5},
@@ -276,19 +309,32 @@ const REFORMS = {
   "Abolish pillar 2": {optout:100, pillar2:0, contrib:24.8},
   "Retire +3, index 25%": {retire:3, indexation:25},
 };
-const reformsEl = $("reforms");
-for (const name of Object.keys(REFORMS)) {
-  const b = document.createElement("button");
-  b.textContent = name;
-  b.onclick = () => {
-    params = {...params, ...REFORMS[name]};
-    syncControls(); schedule();
-  };
-  reformsEl.appendChild(b);
-}
+const REFORM_HELP = {
+  "Status quo":"19.8% contribution, Swiss indexation, 5% pillar 2 at 2.5% real return",
+  "Multifund returns":"UPF real return 4.5% — the announced multifund reform's promise",
+  "Pillar 2 to 8%":"Raise funded pillar to 8%, NOI rate down to 16.8%",
+  "Abolish pillar 2":"Everyone opts out; balances transfer to NOI, contribution 24.8%",
+  "Retire +3, index 25%":"Retirement age +3 years, indexation halved vs Swiss rule",
+};
+const reformsEl = document.createElement("div");
+reformsEl.className = "presets"; reformsEl.id = "reforms";
 const controlsEl = $("controls");
-for (const [key,label,min,max,step,fmtv] of CONTROLS) {
-  const div = document.createElement("div"); div.className = "ctl";
+let lastGroup = -1;
+for (const [key,label,min,max,step,fmtv,group,help] of CONTROLS) {
+  if (group !== lastGroup) {
+    lastGroup = group;
+    const h = document.createElement("div");
+    h.className = "grouphead"; h.textContent = GROUPS[group];
+    controlsEl.appendChild(h);
+    if (group === 3) {  // reform bundles close the fiscal group
+      const rh = document.createElement("div");
+      rh.className = "hint"; rh.textContent = "Pension reform bundles:";
+      rh.style.margin = "4px 0 6px";
+      controlsEl.appendChild(rh);
+      controlsEl.appendChild(reformsEl);
+    }
+  }
+  const div = document.createElement("div"); div.className = "ctl"; div.title = help;
   div.innerHTML = `<label>${label}<b id="v_${key}"></b></label>
     <input type="range" id="c_${key}" min="${min}" max="${max}" step="${step}">`;
   controlsEl.appendChild(div);
@@ -298,6 +344,16 @@ for (const [key,label,min,max,step,fmtv] of CONTROLS) {
     document.querySelectorAll("#presets button").forEach(x=>x.classList.remove("active"));
     schedule();
   });
+}
+for (const name of Object.keys(REFORMS)) {
+  const b = document.createElement("button");
+  b.textContent = name;
+  b.title = REFORM_HELP[name] || "";
+  b.onclick = () => {
+    params = {...params, ...REFORMS[name]};
+    syncControls(); schedule();
+  };
+  reformsEl.appendChild(b);
 }
 function syncControls(){
   for (const [key,,,,,fmtv] of CONTROLS) {
@@ -784,6 +840,86 @@ $("placeSearch").addEventListener("input", e=>{
     ev.preventDefault(); showPlace(+a.dataset.i);
   });
 });
+
+// ---- guided tour: applies presets/years, highlights panels, restores
+// the pre-tour state on exit. Numbers quoted are v0.7.0 baseline values.
+const TOUR = [
+  {t:"The starting point", el:"panelPop", preset:"Baseline", year:2050,
+   x:"Bulgaria at 31.12.2025: 6,423,207 people in 5,256 real settlements, 192 already empty, 1,280 with 1–49 residents. Age structure is calibrated to NSI district margins, so births and deaths start within ~1% of the real 2025 values. Baseline 2050: <b>5.10M</b>."},
+  {t:"Extinction is slow, then fast", el:"panelSvc", year:2100,
+   x:"Empty settlements: 192 → <b>275 by 2050</b> → <b>1,123 by 2100</b>. Near-term extinction is already baked into the age structure of the tiniest villages; it accelerates after 2050 as the 1,280 places with 1–49 people age out."},
+  {t:"The feedback loop", el:"panelSvc", year:2100,
+   x:"Schools, clinics and hospitals close below catchment thresholds — and closure pushes families out, which closes more. Switching feedback off (button in section 6 · Experiments) leaves <b>779</b> empty by 2100 instead of 1,123: the loop alone empties ~344 places, at almost identical national population."},
+  {t:"The map is real", el:"panelMap", year:2050,
+   x:"Every dot is a named settlement at its real coordinates, coloured by population in the selected year. Click one, or search — Габрово, Ablanitsa, Лозен. A named village's path is a scenario, not a forecast: within-district age distribution is modelled."},
+  {t:"Aging", el:"panelPyramid", year:2100,
+   x:"The 2025 outline vs 2100: the 1970s bulge has died, the base has narrowed. Share aged 65+ rises from 24.3% to <b>28.2%</b> in baseline — and the working-age cohorts that fund pensions shrink fastest."},
+  {t:"Pensions don't self-fix", el:"panelFiscal", year:2050,
+   x:"Depopulation does not balance the pension system: pensioners and contributors shrink together. Baseline spending rises to <b>~12.2% of GDP by 2050</b>, deficit ~6.5%, support ratio falls from 1.40 to ~1.10 insured per pensioner."},
+  {t:"The second pillar", el:"panelPillar", year:2050,
+   x:"UPF assets grow from 12.6% of GDP to ~47% by 2050, then the fund is drawn down as retirees outnumber contributors. At 2.5% real return it cannot sustain a ~12% replacement rate forever — try the reform bundles in section 4 (multifund returns, pillar 2 to 8%, abolish)."},
+  {t:"Family policy rescues people, not villages", el:"panelPop", preset:"Family policy", year:2050,
+   x:"TFR 2.05 lifts 2050 population to <b>5.39M</b> — but empty settlements by 2100 only fall to 1,028. Extinction is driven by who is already old in small places and by migration, not by the birth rate."},
+  {t:"Return & remote bends the curve", el:"panelSvc", preset:"Return & remote", year:2100,
+   x:"Net +22k/yr with regional jobs and remote work: 5.82M in 2050 and only <b>342 empty by 2100</b>. It is the only preset that strongly bends extinction — because it puts working-age people back into small places."},
+  {t:"Which places can still be saved?", el:"panelTargeting", preset:"Baseline", year:2050,
+   x:"Targeting compares baseline against intervention ladders across all 265 municipalities: <b>18 safe, 155 savable, 89 declining, 3 critical</b> (Трявна, Елена, Златарица empty regardless). Габрово municipality goes from 91 empty settlements to 29 under full intervention. Run it below."},
+  {t:"Extinction is a probability", el:"panelMap", year:2050,
+   x:"Deterministic fractional people understate extinction: 0.4 of a person cannot die. The stochastic ensemble (section 6) makes settlements under 200 whole people — mean empty count by 2050 is <b>546</b>, double the deterministic 275, and the map can colour each place by its extinction probability. Your turn: drag the levers."},
+];
+let tourState = null;
+function tourApply(step){
+  if (step.preset) {
+    params = {...params, ...PRESETS[step.preset]};
+    document.querySelectorAll("#presets button").forEach(x=>
+      x.classList.toggle("active", x.textContent===step.preset));
+    syncControls(); schedule();
+  }
+  if (step.year) { $("year").value = step.year; render(); }
+  document.querySelectorAll(".tourhl").forEach(e=>e.classList.remove("tourhl"));
+  const el = $(step.el);
+  if (el) { el.classList.add("tourhl"); el.scrollIntoView({behavior:"smooth", block:"center"}); }
+}
+function tourShow(i){
+  const step = TOUR[i];
+  tourState.i = i;
+  $("tourTitle").textContent = step.t;
+  $("tourText").innerHTML = step.x;
+  $("tourCount").textContent = (i+1) + " / " + TOUR.length;
+  $("tourBack").disabled = i===0;
+  $("tourNext").textContent = i===TOUR.length-1 ? "Finish" : "Next →";
+  tourApply(step);
+}
+function tourEnd(){
+  if (!tourState) return;
+  params = tourState.params;
+  $("year").value = tourState.year;
+  document.querySelectorAll("#presets button").forEach(x=>
+    x.classList.toggle("active", x.textContent===tourState.preset));
+  document.querySelectorAll(".tourhl").forEach(e=>e.classList.remove("tourhl"));
+  $("tourCard").remove();
+  tourState = null;
+  syncControls(); schedule(); render();
+  window.scrollTo({top:0, behavior:"smooth"});
+}
+$("tourBtn").onclick = () => {
+  if (tourState) { tourEnd(); return; }
+  const active = document.querySelector("#presets button.active");
+  tourState = {i:0, params:{...params}, year:+$("year").value,
+               preset: active ? active.textContent : null};
+  const card = document.createElement("div");
+  card.className = "tourcard"; card.id = "tourCard";
+  card.innerHTML = `<h3 id="tourTitle"></h3><p id="tourText"></p>
+    <div class="tournav"><button id="tourBack">← Back</button>
+    <span class="sp" id="tourCount"></span>
+    <button id="tourExit">Exit tour</button>
+    <button id="tourNext" class="primary">Next →</button></div>`;
+  document.body.appendChild(card);
+  $("tourBack").onclick = () => tourShow(Math.max(0, tourState.i-1));
+  $("tourNext").onclick = () => tourState.i>=TOUR.length-1 ? tourEnd() : tourShow(tourState.i+1);
+  $("tourExit").onclick = tourEnd;
+  tourShow(0);
+};
 
 (async()=>{
   syncControls();
