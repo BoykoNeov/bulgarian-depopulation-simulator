@@ -28,29 +28,39 @@ Calibrated to NSI *Population and demographic processes 2025* (final data):
 |---|---|---|
 | Population | 6,423,207 | 6,423,207 (exact) |
 | Urban share | 73.9% | 73.9% |
-| Aged 65+ | 24.3% | 24.7% |
-| Under 15 | 13.9% | 14.6% |
-| Mean age | 45.4 | 45.3 |
-| Births (first model year) | 50,241 | ~52,700 |
-| Deaths (first model year) | 99,479 | ~106,800 |
+| Aged 65+ | 24.3% | 24.25% |
+| Under 15 | 13.9% | 13.88% |
+| Mean age | 45.4 | 45.5 |
+| Births (first model year) | 50,241 | 49,704 (−1.1%) |
+| Deaths (first model year) | 99,479 | 98,742 (−0.7%) |
 | Empty settlements | 192 | 192 (exact) |
 | Settlements with 1–49 people | 1,280 | 1,280 (exact) |
 | Sofia city | 1,213,134 | 1,213,134 (exact) |
 | Empty in Gabrovo + Veliko Tarnovo districts | 123 | 123 (exact) |
-| Schools (2024) | 2,329 | ~2,610 (est.) |
-| Life expectancy M / F | ~71.6 / 78.6 | 73.1 / 79.1 |
+| Schools (2024) | 2,329 | ~2,509 (est.) |
+| Life expectancy M / F | ~71.6 / 78.6 | 71.4 / 78.5 |
 
-`bg-depop validate` prints all 22 anchors with tolerances; currently 22/22.
-Known bias: births run ~5% high in the first year because reproductive-age
-female cohorts are slightly too large. This makes early decline slightly too
-slow; it does not drive the extinction results, which are dominated by the
-age structure of small settlements.
+`bg-depop validate` prints all 22 anchors with tolerances; currently 22/22
+(tolerances tightened in v0.7.0: births ±2,000, deaths ±3,000).
 
-Age structure per settlement: a national cohort profile built from historical
-births by year (1970s bulge, 1990s collapse) × survival × a smooth
-emigration-depletion factor, tilted by settlement class (small villages much
-older, cities younger, with a student/young-worker bump in cities and a
-missing-young-adults dip in villages) and by region (Northwest oldest).
+Age structure per settlement (v0.7.0): a prior profile (historical births
+by year × survival × emigration depletion, tilted by settlement class and
+region) raked by iterative proportional fitting to the real NSI margins
+at 31.12.2025 — district × urban/rural × sex × 5-year age group
+(`data/district_age_2025.csv`, extracted from the NSI table "Population
+by district, age, place of residence and sex" and checksum-verified
+against every published district and national total). Raking alternates
+with restoring each settlement's exact roster population, so both hold:
+settlement populations are exact and every district's age structure is
+the published one. The modelled skew survives only within districts
+(which settlements are older) and within 5-year groups (single years).
+This fixed the old +5% births bias (now −1.1%) and exposed two
+compensating errors, also fixed: mortality amplitudes were too low
+(deaths 89k vs 99.5k once old cohorts stopped being inflated;
+recalibrated to LE 71.4/78.5), and fertility differentials
+(region/school/capital) were double-counting against the national TFR
+anchor (now normalised to a births-weighted mean of 1 at the 2025
+structure, differentials preserved).
 
 ## Yearly step
 
@@ -111,24 +121,28 @@ For each settlement, in order:
 - **Austerity** — TFR → 1.55, net −8k/yr, closure thresholds raised,
   feedback 1.3×.
 
-Headline baseline: 5.33M in 2050, 3.79M in 2100; empty settlements
-192 → 265 (2050) → 1,113 (2100); schools ~2,610 → ~1,150. Note the real
+Headline baseline (v0.7.0, real age margins): 5.10M in 2050, 3.51M in
+2100; empty settlements 192 → 275 (2050) → 1,123 (2100). The population
+path is ~230k lower in 2050 than v0.6.0 — the old modelled structure had
+too many working-age and reproductive-age people. Note the real
 roster empties far more slowly than the v0.1 synthetic archetypes did
 (462 by 2050): the observed 2024→2025 change was 199 → 192 empty
 (3 emptied, 10 revived), and the baseline's ~3 net new empty settlements
 per year matches that pace. Extinction accelerates after 2050 as the
 large 1–49 cohort (1,280 places) ages out. The UN WPP2024
 medium variant (5.40M in 2050 from a higher ~6.67M base, ratio 0.81) is a
-soft anchor on the 2050/2025 ratio; the model ratio is ~0.83, i.e. decline
-somewhat slower than UN medium, consistent with the births bias above and
-the near-zero net-migration assumption.
+soft anchor on the 2050/2025 ratio; the model ratio is ~0.79, i.e.
+decline slightly faster than UN medium, consistent with the near-zero
+net-migration assumption.
 
 ## What the feedback loop does (and doesn't)
 
 Switching feedback off (lever = 0) in the baseline leaves materially fewer
-empty settlements by 2100 (792 vs 1,113 — the loop alone empties ~320
-places) and a slightly larger population. By 2050 the empty count is
-identical either way (265): near-term extinction is already baked into
+empty settlements by 2100 (779 vs 1,123 — the loop alone empties ~344
+places) at nearly identical national population (concentration into
+larger settlements offsets the fertility/mortality penalties). By 2050
+the empty count barely moves (265 vs 275): near-term extinction is
+already baked into
 the age structure of today's tiniest villages, and the closure loop
 bites in the second half of the century.
 Counter-intuitively, school counts barely move: feedback concentrates
@@ -152,15 +166,16 @@ migrant pool, and a small base revival weight for empty settlements
 deterministic. An ensemble of runs gives empty-count bands and
 per-settlement extinction probabilities.
 
-Headline result (baseline, 16 runs): empty settlements mean **390 by 2050**
-(80% band 383–399) and **1,761 by 2100**, against 265 / 1,113 in the
+Headline result (baseline, 16 runs, v0.7.0): empty settlements mean
+**546 by 2050** (80% band 538–559) and **1,756 by 2100**, against
+275 / 1,123 in the
 deterministic model. Fractional cohorts systematically *understate*
 extinction: 0.4 of a person cannot die, and 0.03 fractional arrivals per
 year always arrive, whereas a real village gets a whole person or nobody.
 The deterministic empty count also plateaus at 192 until the late 2030s
 (many villages crossing the 0.6 snap together); the stochastic count rises
 smoothly from the start, closer to the observed pace. Population means are
-nearly unchanged (5.32M in 2050 either way) — stochasticity moves the
+nearly unchanged (5.09M vs 5.10M in 2050) — stochasticity moves the
 extinction margin, not the national total.
 
 ## Pension/fiscal module (v0.4.0)
@@ -172,7 +187,8 @@ insurable income (EUR 499/934 monthly), indexation at a lever-set share of
 real wage growth (Swiss rule 50% default), GDP EUR 110B growing with
 contributors × productivity. Levers: retirement-age shift, contribution
 rate, indexation, wage growth, employment scale. Baseline: pension spending
-11.1% of GDP in 2025, ~10.7% in 2050, ~11% in 2100; deficit ~5% of GDP
+11.1% of GDP in 2025, ~12.2% in 2050 (v0.7.0 real age margins: fewer
+insured, 1.98M in 2050); deficit ~6.5% of GDP in 2050
 throughout at the 19.8% contribution rate; balancing on contributions alone
 needs ~37-38%; support ratio 1.39 → 1.26 (2050) → ~1.15 (2100); replacement
 rate erodes 53% → 44% under Swiss indexation. Depopulation does not fix the

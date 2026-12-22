@@ -2,23 +2,23 @@
 """Build data/settlements.csv from authoritative sources.
 
 Population: NSI National Register of Populated Places (NRNM) report
-"units by selected criteria", Excel export converted losslessly to CSV for this repository,
-population at 31.12.2025 and 31.12.2024
-(data/raw/nrnm_settlements_YYYY.csv).
+"units by selected criteria", Excel export, population at 31.12.2025
+and 31.12.2024 (data/raw/nrnm_settlements_YYYY.xlsx).
 Coordinates/names/municipality: Bulgaria-geocoding settlements_loc.csv
 (EKATTE-keyed, coordinates extracted from OpenStreetMap).
 """
 import csv, re, pathlib, collections
+import openpyxl
 
 ROOT = pathlib.Path(__file__).resolve().parent
 RAW = ROOT / 'raw'
 
 def nrnm(year):
+    ws = openpyxl.load_workbook(RAW / f'nrnm_settlements_{year}.xlsx', read_only=True).active
     out = {}
-    with open(RAW / f'nrnm_settlements_{year}.csv', encoding='utf-8') as f:
-        for r in list(csv.reader(f))[4:]:
-            if not r[1]: continue
-            out[str(r[1]).zfill(5)] = (r[2], r[3], int(float(r[4])))
+    for r in list(ws.iter_rows(values_only=True))[4:]:
+        if r[1] is None: continue
+        out[str(r[1]).zfill(5)] = (r[2], r[3], int(r[4]))
     return out
 
 n25, n24 = nrnm('2025'), nrnm('2024')

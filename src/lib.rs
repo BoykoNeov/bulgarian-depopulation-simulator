@@ -233,7 +233,11 @@ fn integerize(st: &mut Settlement) {
 pub fn mortality_q(age: usize, sex: usize) -> f64 {
     let a = age as f64;
     if age == 0 { return if sex == 0 { 0.0050 } else { 0.0042 }; }
-    let (amp, b) = if sex == 0 { (6.8e-5, 0.088) } else { (3.2e-5, 0.092) };
+    // Amplitudes recalibrated 2026-12-21 against the real NSI age
+    // margins: LE 71.6/78.6 and first-year deaths ~99.5k. The previous
+    // amplitudes only matched deaths because modelled old cohorts were
+    // inflated; with real margins they gave 89k deaths.
+    let (amp, b) = if sex == 0 { (8.0e-5, 0.088) } else { (3.4e-5, 0.092) };
     let mut mu = 0.00045 + amp * (b * a).exp();
     if sex == 0 {
         mu += 0.0011 * (-((a - 26.0) / 9.0).powi(2)).exp(); // accidents / alcohol
@@ -397,11 +401,92 @@ fn make_cohorts(size: f64, kind: usize, region: usize, rng: &mut Rng, base: &[f6
     cohorts
 }
 
+
+/// Age-group boundaries of the NSI district table (0, 1-4, 5-9, ..., 100+).
+const AGE_GROUPS: [(usize, usize); 22] = [
+    (0, 0), (1, 4), (5, 9), (10, 14), (15, 19), (20, 24), (25, 29),
+    (30, 34), (35, 39), (40, 44), (45, 49), (50, 54), (55, 59), (60, 64),
+    (65, 69), (70, 74), (75, 79), (80, 84), (85, 89), (90, 94), (95, 99),
+    (100, 100),
+];
+
+/// Rake settlement cohorts to the real NSI age margins at 31.12.2025
+/// (district x urban/rural x sex x 5-year age group, data/
+/// district_age_2025.csv) by iterative proportional fitting, alternating
+/// with rescaling each settlement to its exact roster population. Both
+/// margins therefore hold at once: every settlement keeps its real
+/// population, and every district's age/sex/residence structure is the
+/// published one. The modelled kind/size/region skew survives only as
+/// the within-district distribution across settlements and single years
+/// of age inside each 5-year group. Returns the largest remaining
+/// margin error in persons (for tests/diagnostics).
+fn rake_to_district_age(settlements: &mut [Settlement]) -> f64 {
+    const CSV: &str = include_str!("../data/district_age_2025.csv");
+    // target[district][residence 0=urban,1=rural][sex][group]
+    let mut target = [[[[0.0f64; 22]; 2]; 2]; 28];
+    for line in CSV.lines().skip(1) {
+        let f: Vec<&str> = line.split(';').collect();
+        if f.len() < 6 { continue; }
+        let d = DISTRICTS.iter().position(|(n, _)| *n == f[0])
+            .unwrap_or_else(|| panic!("unknown district {}", f[0]));
+        let res = if f[1] == "urban" { 0 } else { 1 };
+        let lo: usize = f[2].parse().unwrap_or(0);
+        let g = AGE_GROUPS.iter().position(|&(l, _)| l == lo).unwrap_or(0);
+        target[d][res][0][g] = f[4].parse().unwrap_or(0.0);
+        target[d][res][1][g] = f[5].parse().unwrap_or(0.0);
+    }
+    let mut group_of = [21usize; AGES];
+    for (g, &(l, h)) in AGE_GROUPS.iter().enumerate() {
+        for age in l..=h { group_of[age] = g; }
+    }
+    let mut max_err = f64::INFINITY;
+    for _ in 0..600 {
+        // Current margins.
+        let mut cur = [[[[0.0f64; 22]; 2]; 2]; 28];
+        for st in settlements.iter() {
+            let res = if st.kind <= 2 { 0 } else { 1 };
+            for sex in 0..2 {
+                for age in 0..AGES {
+                    cur[st.district][res][sex][group_of[age]] +=
+                        st.cohorts[sex * AGES + age];
+                }
+            }
+        }
+        max_err = 0.0;
+        let mut factor = [[[[1.0f64; 22]; 2]; 2]; 28];
+        for d in 0..28 { for res in 0..2 { for sex in 0..2 { for g in 0..22 {
+            let (t, c) = (target[d][res][sex][g], cur[d][res][sex][g]);
+            max_err = max_err.max((t - c).abs());
+            factor[d][res][sex][g] = if c > 0.0 { t / c } else { 0.0 };
+        } } } }
+        if max_err < 0.5 { break; }
+        // Apply margin factors, then restore exact settlement totals.
+        for st in settlements.iter_mut() {
+            if st.pop_cache <= 0.0 { continue; }
+            let res = if st.kind <= 2 { 0 } else { 1 };
+            for sex in 0..2 {
+                for age in 0..AGES {
+                    st.cohorts[sex * AGES + age] *=
+                        factor[st.district][res][sex][group_of[age]];
+                }
+            }
+            let tot: f64 = st.cohorts.iter().sum();
+            if tot > 0.0 {
+                let k = st.pop_cache / tot;
+                for c in st.cohorts.iter_mut() { *c *= k; }
+            }
+        }
+    }
+    max_err
+}
+
 /// Real settlement roster: NSI NRNM population at 31.12.2025 by EKATTE,
 /// embedded from data/settlements.csv (see data/build_dataset.py).
 /// Age structure per settlement is modelled by kind/size/region with a
 /// deterministic per-settlement jitter seeded by EKATTE, so the roster
-/// is identical on every surface and run.
+/// is identical on every surface and run. Cohorts are then raked to the
+/// real NSI district x urban/rural x sex x age-group margins at
+/// 31.12.2025 (see rake_to_district_age).
 pub fn load_settlements(seed: u64) -> Vec<Settlement> {
     const CSV: &str = include_str!("../data/settlements.csv");
     struct Row { ekatte: u32, name_bg: String, name_en: String, municipality: String,
@@ -462,7 +547,7 @@ pub fn load_settlements(seed: u64) -> Vec<Settlement> {
         // Per-settlement age jitter, deterministic in (seed, EKATTE).
         let mut rng = Rng::new(seed ^ (r.ekatte as u64).wrapping_mul(0x9E37_79B9));
         let cohorts = make_cohorts(r.pop, kind, region, &mut rng, &base, &male);
-        let mut st = Settlement {
+        let st = Settlement {
             ekatte: r.ekatte, name_bg: r.name_bg, name_en: r.name_en,
             municipality: r.municipality, district: r.district,
             kind, region, lon: r.lon, lat: r.lat,
@@ -474,10 +559,14 @@ pub fn load_settlements(seed: u64) -> Vec<Settlement> {
             extinct_year: if r.pop <= 0.0 { START_YEAR } else { 0 },
             revived: false, integerized: false,
         };
-        st.school = st.age_band(7, 14) >= 30.0;
-        st.clinic = r.pop >= 420.0;
-        st.hospital = kind <= 2 && r.pop >= 9_000.0;
         out.push(st);
+    }
+    rake_to_district_age(&mut out);
+    for st in out.iter_mut() {
+        let pop = st.pop_cache;
+        st.school = st.age_band(7, 14) >= 30.0;
+        st.clinic = pop >= 420.0;
+        st.hospital = st.kind <= 2 && pop >= 9_000.0;
     }
     out
 }
@@ -655,6 +744,24 @@ pub fn simulate(inp: &Input) -> Output {
 
     record(&mut settlements, 0, 0.0, 0.0, 0.0, &mut rows, &mut pyramid, &mut history);
 
+    // Fertility differentials (region, school, capital) are normalised so
+    // their births-weighted mean at the 2025 structure is exactly 1: the
+    // national TFR anchor already includes these effects in aggregate,
+    // so unnormalised multipliers double-counted them as a level drag
+    // (births -3.7% once age margins became real).
+    let fert_norm = {
+        let (mut with, mut without) = (0.0, 0.0);
+        for st in settlements.iter() {
+            let base: f64 = (15..=49).map(|a| asfr(a, ANCHOR_TFR) * st.cohorts[AGES + a]).sum();
+            let mut m = REGION_FERT_MULT[st.region];
+            if !st.school { m *= 1.0 - 0.07 * inp.feedback; }
+            if st.kind == 0 { m *= 0.94; }
+            with += base * m;
+            without += base;
+        }
+        if without > 0.0 { with / without } else { 1.0 }
+    };
+
     let mut qtab = [[0.0f64; AGES]; 2];
     for sex in 0..2 { for a in 0..AGES { qtab[sex][a] = mortality_q(a, sex); } }
     let mig_profile: [f64; AGES] = std::array::from_fn(age_migration_profile);
@@ -685,6 +792,7 @@ pub fn simulate(inp: &Input) -> Output {
             let mut fert_mult = REGION_FERT_MULT[st.region];
             if !st.school { fert_mult *= 1.0 - 0.07 * inp.feedback; }
             if st.kind == 0 { fert_mult *= 0.94; }
+            fert_mult /= fert_norm;
             let births_expected: f64 = (15..=49).map(|a| asfrs[a] * st.cohorts[AGES + a]).sum::<f64>() * fert_mult;
             let births = if stoch { rng.poisson(births_expected) } else { births_expected };
             births_tot += births;
@@ -1232,16 +1340,16 @@ pub fn validate() -> Vec<Anchor> {
     vec![
         Anchor { name: "Population end-2025 (exact roster)", model: r0.pop, observed: ANCHOR_POP, tol: 1.0, unit: "" },
         Anchor { name: "Urban share 2025", model: 100.0 * r0.urban / r0.pop, observed: 73.9, tol: 0.6, unit: "%" },
-        Anchor { name: "Share aged 65+ 2025", model: 100.0 * r0.share_65, observed: 24.3, tol: 1.2, unit: "%" },
-        Anchor { name: "Share under 15, 2025", model: 100.0 * r0.share_u15, observed: 13.9, tol: 1.2, unit: "%" },
-        Anchor { name: "Mean age 2025", model: r0.mean_age, observed: 45.4, tol: 1.2, unit: "yr" },
-        Anchor { name: "Births in first year", model: r1.births, observed: ANCHOR_BIRTHS, tol: 6_000.0, unit: "" },
-        Anchor { name: "Deaths in first year", model: r1.deaths, observed: ANCHOR_DEATHS, tol: 9_000.0, unit: "" },
+        Anchor { name: "Share aged 65+ 2025", model: 100.0 * r0.share_65, observed: 24.3, tol: 0.3, unit: "%" },
+        Anchor { name: "Share under 15, 2025", model: 100.0 * r0.share_u15, observed: 13.9, tol: 0.3, unit: "%" },
+        Anchor { name: "Mean age 2025", model: r0.mean_age, observed: 45.4, tol: 0.4, unit: "yr" },
+        Anchor { name: "Births in first year", model: r1.births, observed: ANCHOR_BIRTHS, tol: 2_000.0, unit: "" },
+        Anchor { name: "Deaths in first year", model: r1.deaths, observed: ANCHOR_DEATHS, tol: 3_000.0, unit: "" },
         Anchor { name: "Empty settlements 2025 (exact)", model: r0.empty, observed: ANCHOR_EMPTY, tol: 0.5, unit: "" },
         Anchor { name: "Settlements with 1-49 people (exact)", model: r0.under_50, observed: ANCHOR_1_TO_49, tol: 0.5, unit: "" },
         Anchor { name: "Schools (est. buildings)", model: r0.schools, observed: ANCHOR_SCHOOLS, tol: 420.0, unit: "" },
-        Anchor { name: "Life expectancy, men", model: life_expectancy(0), observed: 71.6, tol: 2.2, unit: "yr" },
-        Anchor { name: "Life expectancy, women", model: life_expectancy(1), observed: 78.6, tol: 2.2, unit: "yr" },
+        Anchor { name: "Life expectancy, men", model: life_expectancy(0), observed: 71.6, tol: 0.8, unit: "yr" },
+        Anchor { name: "Life expectancy, women", model: life_expectancy(1), observed: 78.6, tol: 0.8, unit: "yr" },
         // Soft anchor: UN WPP2024 medium starts from a higher base
         // (~6.67M in 2026 vs NSI 6.42M), so compare the 2025->2050
         // decline ratio, not the level. UN: 5.40M/6.67M = 0.810.

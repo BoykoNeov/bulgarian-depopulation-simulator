@@ -205,12 +205,13 @@
 <footer>
   <b>Honest caveats.</b> Settlement names, populations, municipalities and districts are real (NSI National Register of
   Populated Places, 31.12.2025; coordinates from OpenStreetMap via the Bulgaria-geocoding dataset, 4 new settlements
-  placed at their municipality centroid). Age structure <i>inside</i> each settlement is modelled by kind, size and
-  region — NSI does not publish single-year age by village — so a named village's trajectory is a scenario, not a forecast
-  for that village. Closure thresholds and feedback elasticities are explicit assumptions, exposed as levers, not
-  estimated causal effects. District out-migration multipliers are derived from each district's real 2024→2025 change.
-  Births in the first model year run ~5% above the 2025 anchor; population, urban share, empty and 1–49 counts are exact
-  by construction. Validation: <code>bg-depop validate</code> prints all 22 anchors (including NOI pension anchors). Model equations and the decision
+  placed at their municipality centroid). Age structure is calibrated to the real NSI district × urban/rural × sex ×
+  age-group margins at 31.12.2025; only the distribution <i>within</i> each district is modelled by kind and size — NSI
+  does not publish age by village — so a named village's trajectory is a scenario, not a forecast for that village.
+  Closure thresholds and feedback elasticities are explicit assumptions, exposed as levers, not estimated causal
+  effects. District out-migration multipliers are derived from each district's real 2024→2025 change. Births and
+  deaths in the first model year are within ~1% of the 2025 anchors; population, urban share, empty and 1–49 counts
+  are exact by construction. Validation: <code>bg-depop validate</code> prints all 22 anchors (including NOI pension anchors). Model equations and the decision
   log ship in the archive.
 </footer>
 

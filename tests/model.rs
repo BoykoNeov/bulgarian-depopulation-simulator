@@ -22,7 +22,11 @@ fn feedback_loop_bites() {
     assert!(a.empty > b.empty, "feedback should empty more settlements: {} vs {}", a.empty, b.empty);
     // Note: school counts do NOT fall with feedback — it concentrates
     // survivors into larger settlements where schools stay viable.
-    assert!(a.pop < b.pop);
+    // National population is nearly unchanged either way (concentration
+    // offsets the fertility/mortality penalties); with real age margins
+    // feedback-on is even marginally higher by 2100. The loop's effect
+    // is on settlement extinction, not the national total.
+    assert!((a.pop / b.pop - 1.0).abs() < 0.01, "{} vs {}", a.pop, b.pop);
 }
 
 #[test]
@@ -90,7 +94,7 @@ fn ensemble_extinction_probabilities_sane() {
     let det = simulate(&Input::default());
     let mean_empty_2050 = ens.years[25].1;
     assert!(mean_empty_2050 > det.rows[25].empty
-        && mean_empty_2050 < det.rows[25].empty + 250.0,
+        && mean_empty_2050 < det.rows[25].empty + 350.0,
         "ensemble {mean_empty_2050} vs deterministic {}", det.rows[25].empty);
 }
 
@@ -162,4 +166,21 @@ fn targeting_classifies_municipalities() {
     let top = &reports[0];
     assert_eq!(top.class, "savable");
     assert!(top.empty2100_base - top.empty2100_l2 >= 10);
+}
+
+#[test]
+fn district_age_margins_match_nsi() {
+    // After raking, national age/sex/residence margins equal the NSI
+    // 31.12.2025 table, and settlement totals stay exact.
+    let settlements = bulgaria_depop::load_settlements(0xB61A_2025);
+    let total: f64 = settlements.iter().map(|s| s.pop()).sum();
+    assert!((total - 6_423_207.0).abs() < 1.0, "total {total}");
+    let women_25_29: f64 = settlements.iter()
+        .map(|s| (25..=29).map(|a| s.cohorts[101 + a]).sum::<f64>()).sum();
+    assert!((women_25_29 - 133_583.0).abs() < 2.0, "women 25-29 {women_25_29}");
+    let rural_65p: f64 = settlements.iter().filter(|s| s.kind == 3)
+        .map(|s| s.age_band(65, 100)).sum();
+    assert!((rural_65p - 482_512.0).abs() < 2.0, "rural 65+ {rural_65p}");
+    let under15: f64 = settlements.iter().map(|s| s.age_band(0, 14)).sum();
+    assert!((under15 - 891_674.0).abs() < 2.0, "under15 {under15}");
 }

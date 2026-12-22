@@ -131,3 +131,24 @@
   redistributes: Велико Търново city municipality loses population under
   L1 while its villages survive — saving villages costs the regional
   centre some growth.
+
+- **D16. Real district age margins; births bias fixed (v0.7.0,
+  2026-12-21).** Boyko chose it. NSI table "Population by district, age,
+  place of residence and sex" at 31.12.2025 extracted from the search
+  cache (live site rate-limited at their Cloudflare plan) into
+  `data/district_age_2025.csv` (1,232 rows), checksum-verified exact
+  against all district and national totals. Settlement cohorts raked
+  (IPF) to district × urban/rural × sex × 5-year-group margins while
+  restoring exact settlement populations. Results: births 52,742 →
+  49,704 (−1.1% vs 50,241), 65+ share 24.25%, under-15 13.88%.
+  Two compensating errors exposed and fixed: mortality amplitudes
+  raised (men 6.8→8.0e-5, women 3.2→3.4e-5; deaths 89.0k → 98.7k vs
+  99.5k, LE 71.4/78.5 vs 71.6/78.6) and fertility differentials
+  normalised to births-weighted mean 1 (they had double-counted
+  against the TFR anchor). Anchor tolerances tightened. Downstream:
+  baseline 5.33M → 5.10M (2050), 3.79M → 3.51M (2100), empty
+  275/1,123; targeting safe 18 / savable 155 / declining 89 /
+  critical 3; pension spending 2050 ~12.2% GDP, deficit ~6.5%
+  (insured 1.98M — real working-age cohorts are smaller than modelled).
+  Feedback loop still empties ~344 extra settlements by 2100 at
+  near-identical national population.

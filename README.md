@@ -1,4 +1,4 @@
-# Bulgarian Depopulation Simulator v0.6.0
+# Bulgarian Depopulation Simulator v0.7.0
 
 Cohort-component projection of Bulgaria 2025–2100 over the real 5,256
 settlements, with village extinction, aging, and school / clinic / hospital
@@ -37,7 +37,9 @@ Scenarios: `baseline`, `emigration`, `family`, `return`, `managed`,
 - NOI pension/fiscal module and a second-pillar (UPF) module.
 - Municipality targeting across all 265 municipalities
   (safe / savable / declining / critical).
-- Baseline: 5.33M people in 2050, 3.79M in 2100.
+- Baseline: 5.10M people in 2050, 3.51M in 2100; empty settlements
+  192 → 275 (2050) → 1,123 (2100) deterministic, ~546 by 2050 in the
+  stochastic ensemble mean.
 - Validation: 22/22 anchors against NSI reference values
   (`bg-depop validate` prints them with tolerances).
 
@@ -55,6 +57,11 @@ Scenarios: `baseline`, `emigration`, `family`, `return`, `managed`,
   settlements are placed at their municipality centroid. OpenStreetMap data
   is available under the Open Database License (ODbL); see
   https://www.openstreetmap.org/copyright
+- **Age structure:** NSI "Population by district, age, place of residence
+  and sex" at 31.12.2025 (`data/district_age_2025.csv`, checksum-verified
+  against the published district and national totals). Settlement cohorts
+  are raked to these district × urban/rural × sex × age-group margins
+  while keeping each settlement's exact population.
 - `data/settlements.csv` is the derived roster embedded in the core;
   `data/build_dataset.py` rebuilds it from the raw sources above
   (needs Python 3; the NSI Excel exports are included converted losslessly to CSV). The MIT licence in this repository covers the
@@ -63,13 +70,12 @@ Scenarios: `baseline`, `emigration`, `family`, `return`, `managed`,
 
 ## Caveats — read before quoting a village
 
-- **Age structure inside each settlement is modelled, not observed**
-  (national cohort profile tilted by settlement kind/size/region). A named
-  village's trajectory is scenario exploration under stated assumptions,
-  not a forecast for that village.
-- **Births run ~5% high** in the first model year (known bias; reproductive-
-  age female cohorts slightly too large), so early decline is slightly too
-  slow.
+- **Age structure within each district is modelled, not observed**
+  (district margins are real NSI data; which settlements are older is a
+  kind/size prior). A named village's trajectory is scenario exploration
+  under stated assumptions, not a forecast for that village.
+- Births and deaths in the first model year are within ~1% of the 2025
+  NSI anchors (49,704 vs 50,241; 98,742 vs 99,479).
 - Closure thresholds and feedback elasticities are stated assumptions
   exposed as levers, not econometrically estimated effects.
 - No second-home / seasonal population; international migration is a net
