@@ -1,4 +1,4 @@
-use bulgaria_depop::{ensemble, fiscal_series, parse_scenario_code, simulate, targeting, validate, Input, DISTRICTS, END_YEAR, START_YEAR, YEARS};
+use bulgaria_depop::{ensemble, fiscal_series, parse_scenario_code, simulate, targeting, validate, workforce_series, Input, DISTRICTS, END_YEAR, START_YEAR, YEARS};
 
 fn fmt(n: f64) -> String {
     let s = format!("{}", n.round() as i64);
@@ -153,6 +153,25 @@ fn main() {
                 println!("  {y}: pop {} · empty {:.0} · 1-49 {:.0} · schools {:.0} · 65+ {:.1}%",
                     fmt(r.pop), r.empty, r.under_50, r.schools, 100.0 * r.share_65);
             }
+        }
+        "workforce" => {
+            let name = args.get(1).map(|s| s.as_str()).unwrap_or("baseline");
+            let inp = Input::preset(name).unwrap_or_default();
+            let out = simulate(&inp);
+            let wf = workforce_series(&out, &inp);
+            println!("Health & education workforce '{name}' (gap = stock vs need-indexed demand, 2025 = 0)");
+            println!("{:>6} {:>9} {:>7} {:>9} {:>7} {:>9} {:>7} {:>8} {:>8}",
+                "year", "doctors", "gap%", "nurses", "gap%", "teachers", "gap%", "nurse/dr", "pupil/t");
+            for y in [2025, 2030, 2040, 2050, 2075, 2100] {
+                let w = &wf[(y - START_YEAR) as usize];
+                println!("{:>6} {:>9} {:>6.1}% {:>9} {:>6.1}% {:>9} {:>6.1}% {:>8.2} {:>8.1}",
+                    y, fmt(w.doctors), 100.0 * w.doctor_gap, fmt(w.nurses),
+                    100.0 * w.nurse_gap, fmt(w.teachers), 100.0 * w.teacher_gap,
+                    w.nurses_per_doctor, w.pupils_per_teacher);
+            }
+            let w50 = &wf[(2050 - START_YEAR) as usize];
+            println!("aged 55+ in 2050: doctors {:.0}%, nurses {:.0}%, teachers {:.0}%",
+                100.0 * w50.doctors_55, 100.0 * w50.nurses_55, 100.0 * w50.teachers_55);
         }
         "csv" => {
             let name = args.get(1).map(|s| s.as_str()).unwrap_or("baseline");

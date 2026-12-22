@@ -228,3 +228,20 @@ New mechanisms go in `simulate()` in `src/lib.rs` as a numbered decision in
 `tests/model.rs`, and every surface rebuilt (`build-wasm.sh`, Windows exes)
 so the cores stay identical. Keep history matching / anchor constraining
 opt-in only, never a default.
+
+## Workforce (v0.10.0)
+
+Doctors, nurses and teachers are age cohorts (22-85) fed by graduate
+pipelines and drained by retirement, mortality and attrition/
+emigration. Anchors: NSI 31.12.2025 physicians 30,409 (54.5% aged
+55+), nurses 28,357 (0.93 per physician; 4.4/1,000 vs EU 8.5),
+teachers 69,200 in 2024/25 (one-third 55+). Graduate output (OECD
+2023): medical 31.0/100k, nursing 7.6/100k vs OECD 45.7. Demand is
+indexed to 2025 stock and evolves with age-weighted population
+(health) or pupils aged 7-18 (teachers), so the gap measures drift
+from 2025 need, not the nurse level shortfall. Baseline: nurse gap
+-30% by 2030, -54% by 2050 (11,343 nurses, 0.37 per doctor); doctors
+dip -13% by 2030 then move to surplus as population falls; teachers
+dip then surplus as pupil cohorts shrink. Levers: training intake,
+workforce emigration/attrition. Retention rates (doctors 0.55,
+nurses 0.80) and teacher entrants (2,200/yr) are stated assumptions.

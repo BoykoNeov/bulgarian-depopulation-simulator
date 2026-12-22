@@ -178,3 +178,20 @@
   shell address is internal. Report button downloads a Markdown report:
   levers, headline 2025/2050/2075/2100 vs baseline, fiscal summary,
   caveats, restore code. UI/CLI only; model and anchors unchanged.
+
+- **D19. Health & education workforce (v0.10.0, 2026-12-22).** Boyko
+  chose it. Doctors/nurses/teachers as age cohorts 22-85 with training
+  pipelines, retirement hazards (doctors latest, mid 69), attrition/
+  emigration lever, training-intake lever. Anchors NSI 31.12.2025:
+  physicians 30,409 (54.5% aged 55+), nurses 28,357 (0.93/physician,
+  4.4/1,000 vs EU 8.5), teachers 69,200 (2024/25, 1/3 aged 55+);
+  graduate output OECD 2023 medical 31.0/100k, nursing 7.6/100k vs
+  OECD 45.7; retention doctors 0.55, nurses 0.80, teacher entrants
+  2,200/yr assumed. Demand starts at 2025 stock, evolves with
+  age-weighted population (health) / pupils 7-18 (teachers); gap =
+  drift from 2025 need, nurse level shortfall stated separately.
+  Baseline: nurses 19,375 by 2030 (gap -30%), 11,343 by 2050 (-54%),
+  nurses/doctor 0.37; doctors dip to 25,916 (2030, -13%) then surplus
+  as demand falls; teachers dip then surplus as pupils shrink.
+  7 new anchors (29 total), CLI `workforce`, workforce block appended
+  to flatten layout (header[7]=12), scenario keys training/wfemig.

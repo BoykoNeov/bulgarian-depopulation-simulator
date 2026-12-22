@@ -180,6 +180,32 @@
       </div>
     </div>
 
+    <div class="grid2">
+      <div class="panel" id="panelWorkforce">
+        <h2 title="Doctors, nurses and teachers as age cohorts with training pipelines, retirement and emigration">Health &amp; education workforce</h2>
+        <canvas id="chartWorkforce" height="270"></canvas>
+        <div class="legend">
+          <span><span class="dot" style="background:#5fc4b5"></span>Doctors</span>
+          <span><span class="dot" style="background:#e06c5a"></span>Nurses</span>
+          <span><span class="dot" style="background:#e0a458"></span>Teachers</span>
+        </div>
+        <div class="hint" id="workforceInfo" style="margin-top:8px"></div>
+      </div>
+      <div class="panel" id="panelWorkforceGap">
+        <h2 title="Stock vs need-indexed demand (2025 = 0): health demand follows age-weighted population, teacher demand follows pupils">Workforce gap vs need</h2>
+        <canvas id="chartWorkforceGap" height="270"></canvas>
+        <div class="legend">
+          <span><span class="dot" style="background:#5fc4b5"></span>Doctors</span>
+          <span><span class="dot" style="background:#e06c5a"></span>Nurses</span>
+          <span><span class="dot" style="background:#e0a458"></span>Teachers</span>
+        </div>
+        <div class="hint" style="margin-top:8px">Anchored NSI 31.12.2025: 30,409 physicians (54.5% aged 55+),
+        28,357 nurses (0.93 per physician; 4.4 per 1,000 vs EU 8.5), 69,200 teachers (one-third 55+).
+        Nursing graduates 7.6/100k vs OECD 45.7 — the pipeline, not just aging, is the crisis.
+        Gap measures drift from 2025 need, not the level shortfall.</div>
+      </div>
+    </div>
+
     <div class="sectionhead">3 · Places &amp; age structure</div>
     <div class="grid2">
       <div class="panel" id="panelMap">
@@ -280,6 +306,8 @@ const CONTROLS = [
   ["school","Keep schools open",-50,100,5,v=>v+"%",1,"Lowers the school closure threshold (children 7–14); negative closes sooner"],
   ["health","Keep clinics/hospitals open",-50,100,5,v=>v+"%",1,"Lowers clinic and hospital closure thresholds"],
   ["feedback","Closure-feedback strength",0,200,10,v=>v+"%",1,"Scales every closure elasticity; 0 = no-feedback counterfactual"],
+  ["training","Training intake (doctors/nurses/teachers)",25,300,5,v=>v+"%",1,"Scales graduate entrants into all three professions; nursing graduates are 7.6/100k vs OECD 45.7"],
+  ["wfemig","Workforce emigration / attrition",0,300,5,v=>v+"%",1,"Scales non-retirement exits, weighted to under-40s"],
   ["retire","Retirement age shift",-2,5,0.5,v=>(v>0?"+":"")+v+" yr",2,"Added to the legislated retirement-age path (65 by 2037)"],
   ["contrib","Pension contribution rate",10,35,0.2,v=>v.toFixed(1)+"%",2,"Effective NOI revenue rate on the insurable wage bill"],
   ["indexation","Pension indexation (share of wage growth)",0,120,5,v=>v+"%",2,"Swiss rule = 50%; lower erodes replacement rate over time"],
@@ -289,7 +317,7 @@ const CONTROLS = [
   ["fundreturn","UPF real investment return",0,6,0.25,v=>v.toFixed(2)+"%/yr",3,"Real return on UPF assets; multifund reform aims higher"],
   ["optout","Opt out of pillar 2 to NOI",0,100,5,v=>v+"%",3,"Share of members transferring balances back to the pay-as-you-go pillar"],
 ];
-const FISCAL_DEFAULTS = {retire:0, contrib:19.8, indexation:50, wage:2.0, employment:100, pillar2:5, fundreturn:2.5, optout:0};
+const FISCAL_DEFAULTS = {retire:0, contrib:19.8, indexation:50, wage:2.0, employment:100, pillar2:5, fundreturn:2.5, optout:0, training:100, wfemig:100};
 let params = {...PRESETS["Baseline"], ...FISCAL_DEFAULTS};
 let data = null, baselineRows = null, wasm = null, playing = null;
 
@@ -391,7 +419,7 @@ function args(p, seed, stochastic){
   return [p.tfr, p.mort/100, p.net*1000, p.internal, p.jobs/100, p.remote/100,
           p.school/100, p.health/100, p.feedback/100, seed||0, stochastic?1:0,
           p.retire, p.contrib/100, p.indexation/100, p.wage/100, p.employment/100,
-          p.pillar2/100, p.fundreturn/100, p.optout/100];
+          p.pillar2/100, p.fundreturn/100, p.optout/100, p.training/100, p.wfemig/100];
 }
 async function runSim(p, seed, stochastic){
   if (wasm) {
@@ -404,7 +432,8 @@ async function runSim(p, seed, stochastic){
     school:p.school/100, health:p.health/100, feedback:p.feedback/100,
     seed:seed||0, stochastic:stochastic?1:0, retire:p.retire, contrib:p.contrib/100,
     indexation:p.indexation/100, wage:p.wage/100, employment:p.employment/100,
-    pillar2:p.pillar2/100, fundreturn:p.fundreturn/100, optout:p.optout/100});
+    pillar2:p.pillar2/100, fundreturn:p.fundreturn/100, optout:p.optout/100,
+    training:p.training/100, wfemig:p.wfemig/100});
   const r = await fetch("/api/sim?" + q);
   return Float64Array.from(await r.json());
 }
@@ -427,7 +456,16 @@ function parse(flat){
       deficit:g(4), replacement:g(5), required:g(6), debt:g(7), assets:g(8),
       second:g(9), total:g(10), inflow:g(11)});
   }
-  return {flat, rows, pyrOff, setOff, fiscal};
+  const wfOff = fiscalOff + YEARS*12;
+  const workforce = [];
+  for (let i=0;i<YEARS;i++){
+    const o = wfOff + i*12, g = k => flat[o+k];
+    workforce.push({doctors:g(0), nurses:g(1), teachers:g(2), doctorGap:g(3),
+      nurseGap:g(4), teacherGap:g(5), doctors55:g(6), nurses55:g(7),
+      teachers55:g(8), pupilsPerTeacher:g(9), nursesPerDoctor:g(10),
+      entrants:g(11)});
+  }
+  return {flat, rows, pyrOff, setOff, fiscal, workforce};
 }
 let timer = null;
 function schedule(){
@@ -678,6 +716,25 @@ function render(){
     `balancing on contributions alone would need a <b>${Math.round(f.required*100)}%</b> rate. `+
     `If every deficit were debt-financed at 3% real, accumulated pension debt reaches `+
     `${Math.round(F[YEARS-1].debt)}% of GDP by 2100.`;
+  const W=data.workforce, w=W[yi];
+  lineChart($("chartWorkforce"), [
+    {values:W.map(x=>x.doctors),color:"#5fc4b5",width:2.4},
+    {values:W.map(x=>x.nurses),color:"#e06c5a",width:2.4},
+    {values:W.map(x=>x.teachers),color:"#e0a458",width:2.4},
+  ], v=>fmt(v));
+  lineChart($("chartWorkforceGap"), [
+    {values:W.map(x=>1+x.doctorGap),color:"#5fc4b5",width:2.4},
+    {values:W.map(x=>1+x.nurseGap),color:"#e06c5a",width:2.4},
+    {values:W.map(x=>1+x.teacherGap),color:"#e0a458",width:2.4},
+  ], v=>Math.round(100*(v-1))+"%");
+  $("workforceInfo").innerHTML =
+    `In <b>${year}</b>: <b>${fmt(w.doctors)}</b> doctors (${Math.round(100*w.doctorGap)}% vs need), `+
+    `<b>${fmt(w.nurses)}</b> nurses (${Math.round(100*w.nurseGap)}%), `+
+    `<b>${fmt(w.teachers)}</b> teachers (${Math.round(100*w.teacherGap)}%). `+
+    `Nurses per doctor <b>${w.nursesPerDoctor.toFixed(2)}</b> (0.93 in 2025), `+
+    `pupils per teacher <b>${w.pupilsPerTeacher.toFixed(1)}</b>. `+
+    `Aged 55+: doctors ${Math.round(100*w.doctors55)}%, nurses ${Math.round(100*w.nurses55)}%, `+
+    `teachers ${Math.round(100*w.teachers55)}%.`;
   drawMap(yi); drawPyramid(yi); classRows(yi); insights();
 }
 $("year").addEventListener("input", ()=>{ render(); if (selectedPlace>=0) showPlace(selectedPlace); });
@@ -980,6 +1037,13 @@ ${head}
 | Year | Pensioners | Insured | Support ratio | Spending %GDP | Deficit %GDP | Total replacement | UPF assets %GDP |
 |---|---|---|---|---|---|---|---|
 ${fisc}
+
+## Workforce (doctors / nurses / teachers)
+
+| Year | Doctors | Gap vs need | Nurses | Gap | Teachers | Gap | Nurses/doctor | Pupils/teacher |
+|---|---|---|---|---|---|---|---|---|
+${[2025,2050,2100].map(y=>{const w=data.workforce[y-START];
+  return `| ${y} | ${fmt(w.doctors)} | ${Math.round(100*w.doctorGap)}% | ${fmt(w.nurses)} | ${Math.round(100*w.nurseGap)}% | ${fmt(w.teachers)} | ${Math.round(100*w.teacherGap)}% | ${w.nursesPerDoctor.toFixed(2)} | ${w.pupilsPerTeacher.toFixed(1)} |`;}).join("\n")}
 
 ## Caveats
 

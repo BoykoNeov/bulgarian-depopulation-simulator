@@ -1,4 +1,4 @@
-# Bulgarian Depopulation Simulator v0.9.0
+# Bulgarian Depopulation Simulator v0.10.0
 
 Cohort-component projection of Bulgaria 2025–2100 over the real 5,256
 settlements, with village extinction, aging, and school / clinic / hospital
@@ -36,6 +36,7 @@ Scenarios: `baseline`, `emigration`, `family`, `return`, `managed`,
 - Stochastic extinction ensembles for small settlements.
 - NOI pension/fiscal module and a second-pillar (UPF) module.
 - Guided tour (11 steps) and grouped, hover-help interface.
+- Health & education workforce: doctors/nurses/teachers as age cohorts with training pipelines (NSI 2025 anchors); baseline nurse gap -54% vs need by 2050.
 - Scenario save/load, share links (`#v1:...` codes, also `bg-depop scenario '<code>'`) and Markdown report download.
 - Municipality targeting across all 265 municipalities
   (safe / savable / declining / critical).

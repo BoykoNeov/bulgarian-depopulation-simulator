@@ -29,6 +29,8 @@ pub extern "C" fn bg_sim(
     pillar2_rate: f64,
     fund_return: f64,
     optout: f64,
+    training: f64,
+    wf_emigration: f64,
 ) -> *const f64 {
     let input = Input {
         tfr,
@@ -49,6 +51,8 @@ pub extern "C" fn bg_sim(
         pillar2_rate,
         fund_return,
         optout,
+        training,
+        wf_emigration,
         seed: if seed > 0.0 { seed as u64 } else { Input::default().seed },
     };
     let flat = flatten_fiscal(&simulate(&input), &input);

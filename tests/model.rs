@@ -204,3 +204,23 @@ fn scenario_code_roundtrip_and_clamps() {
     assert_eq!(clamped.net_migration, -30_000.0);
     assert!(parse_scenario_code("tfr=1.72").is_none());
 }
+
+#[test]
+fn workforce_anchors_and_nurse_collapse() {
+    let out = bulgaria_depop::simulate(&bulgaria_depop::Input::default());
+    let wf = bulgaria_depop::workforce_series(&out, &bulgaria_depop::Input::default());
+    assert!((wf[0].doctors - 30_409.0).abs() < 1.0);
+    assert!((wf[0].nurses - 28_357.0).abs() < 1.0);
+    assert!((wf[0].teachers - 69_200.0).abs() < 1.0);
+    assert!((wf[0].nurses_per_doctor - 0.93).abs() < 0.02);
+    let w50 = &wf[25];
+    // Nursing pipeline (490 graduates/yr) cannot replace retirements:
+    // gap vs need is deeply negative by 2050, worse than doctors.
+    assert!(w50.nurse_gap < -0.40, "nurse gap 2050 {}", w50.nurse_gap);
+    assert!(w50.nurse_gap < w50.doctor_gap);
+    // Training lever bites: triple intake lifts 2050 nurse stock.
+    let mut inp = bulgaria_depop::Input::default();
+    inp.training = 3.0;
+    let wf3 = bulgaria_depop::workforce_series(&out, &inp);
+    assert!(wf3[25].nurses > w50.nurses * 1.5);
+}

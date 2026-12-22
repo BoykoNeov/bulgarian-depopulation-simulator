@@ -91,6 +91,10 @@ pub struct Input {
     pub fund_return: f64,
     /// Share of members opting out to NOI (0 = status quo coverage).
     pub optout: f64,
+    /// Training intake scale for doctors/nurses/teachers (1.0 = 2025).
+    pub training: f64,
+    /// Workforce attrition/emigration scale (1.0 = 2025 rates).
+    pub wf_emigration: f64,
     pub seed: u64,
 }
 
@@ -118,6 +122,8 @@ impl Default for Input {
             pillar2_rate: 0.05,
             fund_return: 0.025,
             optout: 0.0,
+            training: 1.0,
+            wf_emigration: 1.0,
             seed: 0xB61A_2025,
         }
     }
@@ -156,6 +162,8 @@ pub fn parse_scenario_code(code: &str) -> Option<Input> {
             "pillar2" => inp.pillar2_rate = v.clamp(0.0, 10.0) / 100.0,
             "fundreturn" => inp.fund_return = v.clamp(0.0, 6.0) / 100.0,
             "optout" => inp.optout = v.clamp(0.0, 100.0) / 100.0,
+            "training" => inp.training = v.clamp(25.0, 300.0) / 100.0,
+            "wfemig" => inp.wf_emigration = v.clamp(0.0, 300.0) / 100.0,
             _ => {}
         }
     }
@@ -1373,6 +1381,7 @@ impl Anchor { pub fn pass(&self) -> bool { (self.model - self.observed).abs() <=
 pub fn validate() -> Vec<Anchor> {
     let base = simulate(&Input::default());
     let fiscal = fiscal_series(&base, &Input::default());
+    let workforce = workforce_series(&base, &Input::default());
     let r0 = &base.rows[0];
     let r1 = &base.rows[1];
     let r2050 = &base.rows[(2050 - START_YEAR) as usize];
@@ -1411,6 +1420,14 @@ pub fn validate() -> Vec<Anchor> {
                          && st.extinct_year == START_YEAR)
                      .count() as f64,
                  observed: 123.0, tol: 0.5, unit: "" },
+        // Workforce anchors (NSI 31.12.2025; teachers 2024/25).
+        Anchor { name: "Physicians 2025 (NSI)", model: workforce[0].doctors, observed: 30_409.0, tol: 1.0, unit: "" },
+        Anchor { name: "Nurses 2025 (NSI)", model: workforce[0].nurses, observed: 28_357.0, tol: 1.0, unit: "" },
+        Anchor { name: "Teachers 2024/25 (NSI)", model: workforce[0].teachers, observed: 69_200.0, tol: 1.0, unit: "" },
+        Anchor { name: "Nurses per physician 2025", model: workforce[0].nurses_per_doctor, observed: 0.93, tol: 0.02, unit: "" },
+        Anchor { name: "Physicians aged 55+ share", model: 100.0 * workforce[0].doctors_55, observed: 54.5, tol: 0.6, unit: "%" },
+        Anchor { name: "Teachers aged 55+ share", model: 100.0 * workforce[0].teachers_55, observed: 33.3, tol: 1.5, unit: "%" },
+        Anchor { name: "Pupils per teacher 2025", model: workforce[0].pupils_per_teacher, observed: 10.3, tol: 1.2, unit: "" },
     ]
 }
 
@@ -1429,6 +1446,7 @@ pub fn flatten(out: &Output) -> Vec<f64> {
     header[3] = N_SETTLEMENTS as f64;
     header[4] = out.conservation_error;
     header[6] = 12.0; // fiscal stride, block appended after settlements
+    header[7] = 12.0; // workforce stride, block appended after fiscal
     v.extend_from_slice(&header);
     for r in &out.rows {
         v.extend_from_slice(&[
@@ -1451,7 +1469,137 @@ pub fn flatten(out: &Output) -> Vec<f64> {
     v
 }
 
-/// Flatten with the fiscal block appended (needs the Input for levers).
+
+// ---------------------------------------------------------------------
+// Health & education workforce (v0.10.0, D19).
+//
+// Anchors (NSI 31.12.2025 unless noted): physicians 30,409 (47.3/10k),
+// aged <=35 19.6%, 55-64 29.2%, 65-74 20.1%, 75+ 5.2% (54.5% aged 55+);
+// nurses 28,357 (44.1/10k, 0.93 per physician), >76% aged 45+, 18.4%
+// aged 65+; teachers 69,200 (2024/25), one-third aged 55+, pupils
+// 713.5k. Graduate output (OECD 2023): medical 31.0/100k (~1,990/yr),
+// nursing 7.6/100k (~490/yr) vs OECD 45.7. Entrants = graduates x
+// retention (doctors 0.55, nurses 0.80, teachers 2,200/yr assumed
+// pedagogy entrants) x training lever. Each profession is an age
+// cohort 22..=85 with mortality, retirement hazard (doctors latest),
+// and attrition/emigration scaled by the wf_emigration lever. Demand
+// starts at the 2025 stock and evolves with need: doctors/nurses with
+// age-weighted population (65+ counts 3.5x), teachers with pupils
+// aged 7-18 from the pyramid. Gap = stock/demand - 1. The nurse level
+// shortfall vs EU (4.4 vs 8.5 per 1,000) is a level fact, not in the
+// gap, which measures drift from 2025.
+pub struct WorkforceYear {
+    pub doctors: f64,
+    pub nurses: f64,
+    pub teachers: f64,
+    pub doctor_gap: f64,
+    pub nurse_gap: f64,
+    pub teacher_gap: f64,
+    pub doctors_55: f64,  // share aged 55+
+    pub nurses_55: f64,
+    pub teachers_55: f64,
+    pub pupils_per_teacher: f64,
+    pub nurses_per_doctor: f64,
+    pub entrants: f64, // all three professions
+}
+
+struct Profession {
+    stock: f64,
+    /// (age_lo, age_hi, share) initial age distribution.
+    bands: &'static [(usize, usize, f64)],
+    entrants: f64,
+    entry_age: usize,
+    retire_mid: f64, // age of 50% annual retirement hazard centre
+    attrition: f64,  // annual non-retirement exit rate, young-weighted
+}
+
+const PROFESSIONS: [Profession; 3] = [
+    Profession { // physicians
+        stock: 30_409.0,
+        bands: &[(24, 35, 0.196), (36, 44, 0.120), (45, 54, 0.139),
+                 (55, 64, 0.292), (65, 74, 0.201), (75, 85, 0.052)],
+        entrants: 1_990.0 * 0.55, entry_age: 26, retire_mid: 69.0,
+        attrition: 0.008,
+    },
+    Profession { // nurses
+        stock: 28_357.0,
+        bands: &[(22, 34, 0.110), (35, 44, 0.130), (45, 54, 0.300),
+                 (55, 64, 0.276), (65, 74, 0.150), (75, 85, 0.034)],
+        entrants: 490.0 * 0.80, entry_age: 23, retire_mid: 64.0,
+        attrition: 0.010,
+    },
+    Profession { // teachers
+        stock: 69_200.0,
+        bands: &[(23, 29, 0.090), (30, 39, 0.190), (40, 49, 0.200),
+                 (50, 54, 0.187), (55, 59, 0.169), (60, 69, 0.164)],
+        entrants: 2_200.0, entry_age: 24, retire_mid: 63.0,
+        attrition: 0.012,
+    },
+];
+
+pub fn workforce_series(out: &Output, inp: &Input) -> Vec<WorkforceYear> {
+    // Need indices per year.
+    let need_health: Vec<f64> = out.rows.iter()
+        .map(|r| r.pop * (1.0 + 2.5 * r.share_65)).collect();
+    let pupils: Vec<f64> = (0..YEARS).map(|yi| {
+        // Pyramid groups: 0,1-4,5-9,10-14,15-19,...; pupils 7-18 approx
+        // 3/5 of 5-9 + 10-14 + 4/5 of 15-19, both sexes.
+        let g = |grp: usize| out.pyramid[yi * 42 + grp * 2] + out.pyramid[yi * 42 + grp * 2 + 1];
+        0.6 * g(2) + g(3) + 0.8 * g(4)
+    }).collect();
+
+    let mut cohorts: Vec<[f64; 86]> = PROFESSIONS.iter().map(|p| {
+        let mut c = [0.0f64; 86];
+        for &(lo, hi, share) in p.bands {
+            for a in lo..=hi { c[a] = p.stock * share / (hi - lo + 1) as f64; }
+        }
+        c
+    }).collect();
+
+    let mut series = Vec::with_capacity(YEARS);
+    for yi in 0..YEARS {
+        let stocks: Vec<f64> = cohorts.iter().map(|c| c.iter().sum()).collect();
+        let share55: Vec<f64> = cohorts.iter().zip(&stocks)
+            .map(|(c, s)| c[55..].iter().sum::<f64>() / s).collect();
+        let demand = [
+            PROFESSIONS[0].stock * need_health[yi] / need_health[0],
+            PROFESSIONS[1].stock * need_health[yi] / need_health[0],
+            PROFESSIONS[2].stock * pupils[yi] / pupils[0],
+        ];
+        let entrants: f64 = PROFESSIONS.iter().map(|p| p.entrants).sum::<f64>()
+            * inp.training;
+        series.push(WorkforceYear {
+            doctors: stocks[0], nurses: stocks[1], teachers: stocks[2],
+            doctor_gap: stocks[0] / demand[0] - 1.0,
+            nurse_gap: stocks[1] / demand[1] - 1.0,
+            teacher_gap: stocks[2] / demand[2] - 1.0,
+            doctors_55: share55[0], nurses_55: share55[1],
+            teachers_55: share55[2],
+            pupils_per_teacher: pupils[yi] / stocks[2],
+            nurses_per_doctor: stocks[1] / stocks[0],
+            entrants,
+        });
+        if yi + 1 == YEARS { break; }
+        for (pi, p) in PROFESSIONS.iter().enumerate() {
+            let c = &mut cohorts[pi];
+            let mut next = [0.0f64; 86];
+            for a in 22..85 {
+                if c[a] <= 0.0 { continue; }
+                let mort = 0.0004 * (1.09f64).powf((a as f64 - 30.0).max(0.0));
+                let retire = 1.0 / (1.0 + (-(a as f64 - p.retire_mid) / 2.5).exp());
+                let young = if a < 40 { 1.6 } else if a < 55 { 1.0 } else { 0.3 };
+                let attr = p.attrition * young * inp.wf_emigration;
+                let stay = (1.0 - mort - retire * 0.55 - attr).clamp(0.0, 1.0);
+                next[a + 1] += c[a] * stay;
+            }
+            next[p.entry_age] += p.entrants * inp.training;
+            *c = next;
+        }
+    }
+    series
+}
+
+/// Flatten with fiscal + workforce blocks appended (needs Input levers).
 pub fn flatten_fiscal(out: &Output, inp: &Input) -> Vec<f64> {
     let mut v = flatten(out);
     for f in fiscal_series(out, inp) {
@@ -1460,6 +1608,13 @@ pub fn flatten_fiscal(out: &Output, inp: &Input) -> Vec<f64> {
             f.deficit_pct_gdp, f.replacement, f.required_rate, f.debt_pct_gdp,
             f.assets_pct_gdp, f.second_replacement, f.total_replacement,
             f.pillar2_inflow_pct_gdp,
+        ]);
+    }
+    for w in workforce_series(out, inp) {
+        v.extend_from_slice(&[
+            w.doctors, w.nurses, w.teachers, w.doctor_gap, w.nurse_gap,
+            w.teacher_gap, w.doctors_55, w.nurses_55, w.teachers_55,
+            w.pupils_per_teacher, w.nurses_per_doctor, w.entrants,
         ]);
     }
     v

@@ -53,6 +53,8 @@ fn handle(mut stream: std::net::TcpStream) {
             pillar2_rate: g("pillar2", d.pillar2_rate),
             fund_return: g("fundreturn", d.fund_return),
             optout: g("optout", d.optout),
+            training: g("training", d.training),
+            wf_emigration: g("wfemig", d.wf_emigration),
             seed: { let v = g("seed", 0.0); if v > 0.0 { v as u64 } else { d.seed } },
         };
         ("application/json", to_json_input(&simulate(&input), &input))
